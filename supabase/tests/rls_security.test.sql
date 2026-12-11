@@ -5,7 +5,7 @@ BEGIN;
 
 SET search_path = public, extensions, pg_temp;
 
-SELECT plan(35);
+SELECT plan(41);
 
 -- ============================================================================
 -- 1. Schema & Privacy Column Checks
@@ -514,6 +514,66 @@ SELECT is(
   1,
   'search_messages_in_thread finds Vietnamese accented content via unaccent query'
 );
+
+-- ============================================================================
+-- 10. Server-Only RPCs (check_server_rate_limit & find_user_id_by_exact_email)
+-- ============================================================================
+
+-- authenticated cannot call either server-only RPC
+SELECT set_config('role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"44444444-4444-4444-8444-444444444444","role":"authenticated"}', true);
+
+SELECT throws_ok(
+  $$SELECT public.check_server_rate_limit('ip:1', 'login', 5, 60)$$,
+  '42501',
+  NULL,
+  'authenticated user cannot execute public.check_server_rate_limit'
+);
+
+SELECT throws_ok(
+  $$SELECT public.find_user_id_by_exact_email('alice@example.test')$$,
+  '42501',
+  NULL,
+  'authenticated user cannot execute public.find_user_id_by_exact_email'
+);
+
+-- anon cannot call either server-only RPC
+RESET role;
+SELECT set_config('request.jwt.claims', '', true);
+SELECT set_config('role', 'anon', true);
+
+SELECT throws_ok(
+  $$SELECT public.check_server_rate_limit('ip:1', 'login', 5, 60)$$,
+  '42501',
+  NULL,
+  'anon role cannot execute public.check_server_rate_limit'
+);
+
+SELECT throws_ok(
+  $$SELECT public.find_user_id_by_exact_email('alice@example.test')$$,
+  '42501',
+  NULL,
+  'anon role cannot execute public.find_user_id_by_exact_email'
+);
+
+-- service_role CAN call both server-only RPCs
+RESET role;
+SELECT set_config('role', 'service_role', true);
+
+SELECT is(
+  public.find_user_id_by_exact_email('  ALICE@example.test '),
+  '11111111-1111-4111-8111-111111111111'::uuid,
+  'service_role can resolve user id by exact case-insensitive email'
+);
+
+SELECT is(
+  public.check_server_rate_limit('ip:srv_test', 'login', 1, 60)
+    AND NOT public.check_server_rate_limit('ip:srv_test', 'login', 1, 60),
+  true,
+  'service_role can enforce rate limit via public.check_server_rate_limit'
+);
+
+RESET role;
 
 SELECT * FROM finish();
 

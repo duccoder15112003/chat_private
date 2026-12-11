@@ -942,12 +942,22 @@ export type Database = {
         Args: { p_thread_id: string; p_user_id: string };
         Returns: undefined;
       };
+      check_server_rate_limit: {
+        Args: {
+          p_action: string;
+          p_max_count: number;
+          p_rate_key: string;
+          p_window_seconds: number;
+        };
+        Returns: boolean;
+      };
       create_direct_thread: { Args: { p_target_user_id: string }; Returns: string };
       create_group_thread: {
         Args: { p_avatar_url?: string; p_member_ids: string[]; p_title: string };
         Returns: string;
       };
       decline_message_request: { Args: { p_thread_id: string }; Returns: undefined };
+      find_user_id_by_exact_email: { Args: { p_email: string }; Returns: string };
       generate_or_revoke_invite_code: {
         Args: { p_action: string; p_thread_id: string };
         Returns: string;
