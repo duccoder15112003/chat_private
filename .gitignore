@@ -1,0 +1,26 @@
+# Dependencies & build outputs
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment files
+.env*
+!.env.example
+
+# Test artifacts
+playwright-report/
+test-results/
+
+# Supabase local temp state
+supabase/.temp/
+
+# Agent skills (local tooling only)
+.agents/skills/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
