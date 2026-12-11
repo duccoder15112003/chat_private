@@ -51,6 +51,8 @@ import {
 } from "@/features/chat/utils/format";
 import { uploadFileToCloudinary } from "@/features/chat/utils/upload";
 import { blockUserAction } from "@/features/contacts/actions";
+import { FriendActionButton } from "@/features/contacts/components/friend-action-button";
+import { useFriendsOverview } from "@/features/contacts/hooks/use-friends-overview";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { getInitials } from "@/lib/utils";
 import type {
@@ -126,6 +128,7 @@ export function RightSidebar({
 }: RightSidebarProps) {
   const router = useRouter();
   const supabase = React.useMemo(() => createBrowserSupabaseClient(), []);
+  const { getRelationship, refetchOverview } = useFriendsOverview(currentUserId);
   const [subPanel, setSubPanel] = React.useState<SubPanel>("main");
   const [muteOpen, setMuteOpen] = React.useState(false);
   const [nicknamesOpen, setNicknamesOpen] = React.useState(false);
@@ -361,6 +364,21 @@ export function RightSidebar({
           <h2 className="mt-3 text-base font-bold text-foreground">{title}</h2>
           {activeText ? (
             <p className="mt-0.5 text-xs text-muted-foreground">{activeText}</p>
+          ) : null}
+
+          {!isGroup && otherDirect ? (
+            <div className="mt-3">
+              <FriendActionButton
+                targetUserId={otherDirect.userId}
+                targetDisplayName={otherDirect.profile.displayName}
+                status={getRelationship(otherDirect.userId)}
+                allowUnfriend
+                compact
+                onChanged={async () => {
+                  await Promise.all([refetchOverview(), onRefreshThread()]);
+                }}
+              />
+            </div>
           ) : null}
 
           <div className="mt-4 flex items-center justify-center gap-4">

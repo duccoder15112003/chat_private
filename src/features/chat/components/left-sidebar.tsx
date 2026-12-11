@@ -15,6 +15,7 @@ import {
   Search,
   Settings,
   SquarePen,
+  UserPlus,
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -34,6 +35,8 @@ import { searchMessagesAcrossThreads } from "@/features/chat/api/queries";
 import { useChatShell } from "@/features/chat/hooks/use-chat-shell";
 import { getThreadDisplayName } from "@/features/chat/utils/format";
 import { searchUsersAction, startDirectChatAction } from "@/features/contacts/actions";
+import { FriendActionButton } from "@/features/contacts/components/friend-action-button";
+import { useFriendsOverview } from "@/features/contacts/hooks/use-friends-overview";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { formatRelativeTimeVi, getInitials } from "@/lib/utils";
 import type { PublicProfile, ThreadSummary } from "@/types/domain";
@@ -59,6 +62,9 @@ export function LeftSidebar() {
     setHelpOpen,
     onlineUserIds,
   } = useChatShell();
+  const { incomingCount, getRelationship, refetchOverview } = useFriendsOverview(
+    currentUser.id,
+  );
 
   const [filterTab, setFilterTab] = React.useState<FilterTab>("all");
   const [searchQuery, setSearchQuery] = React.useState("");
@@ -182,6 +188,27 @@ export function LeftSidebar() {
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            asChild
+            aria-label={
+              incomingCount > 0
+                ? `Bạn bè (${incomingCount} lời mời kết bạn)`
+                : "Bạn bè và tìm kiếm kết bạn"
+            }
+            className="relative"
+          >
+            <Link href="/contacts">
+              <UserPlus className="size-4" aria-hidden="true" />
+              {incomingCount > 0 ? (
+                <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+                  {incomingCount > 9 ? "9+" : incomingCount}
+                </span>
+              ) : null}
+            </Link>
+          </Button>
+
           <Button variant="ghost" size="icon-sm" asChild aria-label="Tin nhắn mới">
             <Link href="/chat/new">
               <SquarePen className="size-4" aria-hidden="true" />
@@ -197,7 +224,7 @@ export function LeftSidebar() {
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => router.push("/contacts")}>
                 <Users aria-hidden="true" />
-                <span>Danh bạ</span>
+                <span>Bạn bè{incomingCount > 0 ? ` (${incomingCount})` : ""}</span>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setLeftViewMode("requests")}>
                 <Inbox aria-hidden="true" />
@@ -291,12 +318,20 @@ export function LeftSidebar() {
                   : "Không có cuộc trò chuyện nào"}
             </p>
             {leftViewMode === "inbox" && !searchQuery.trim() ? (
-              <Button variant="outline" size="sm" asChild className="mt-3">
-                <Link href="/chat/new">
-                  <MessageSquarePlus className="size-4" aria-hidden="true" />
-                  <span>Bắt đầu trò chuyện mới</span>
-                </Link>
-              </Button>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <Button variant="default" size="sm" asChild>
+                  <Link href="/contacts">
+                    <UserPlus className="size-4" aria-hidden="true" />
+                    <span>Tìm &amp; Kết bạn</span>
+                  </Link>
+                </Button>
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/chat/new">
+                    <MessageSquarePlus className="size-4" aria-hidden="true" />
+                    <span>Tin nhắn mới</span>
+                  </Link>
+                </Button>
+              </div>
             ) : null}
           </div>
         ) : (
@@ -330,28 +365,41 @@ export function LeftSidebar() {
                   Mọi người
                 </p>
                 {displayedSearchedUsers.map((person) => (
-                  <button
+                  <div
                     key={person.id}
-                    type="button"
-                    onClick={() => void handleOpenUserChat(person.id)}
-                    className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left hover:bg-muted"
+                    className="flex min-h-11 items-center gap-2 rounded-xl px-2 py-1.5 hover:bg-muted"
                   >
-                    <Avatar className="size-9">
-                      <AvatarImage
-                        src={person.avatarUrl ?? undefined}
-                        alt={person.displayName}
-                      />
-                      <AvatarFallback>{getInitials(person.displayName)}</AvatarFallback>
-                    </Avatar>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium text-foreground">
-                        {person.displayName}
-                      </p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        @{person.username}
-                      </p>
-                    </div>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenUserChat(person.id)}
+                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                    >
+                      <Avatar className="size-9 shrink-0">
+                        <AvatarImage
+                          src={person.avatarUrl ?? undefined}
+                          alt={person.displayName}
+                        />
+                        <AvatarFallback>{getInitials(person.displayName)}</AvatarFallback>
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-foreground">
+                          {person.displayName}
+                        </p>
+                        <p className="truncate text-xs text-muted-foreground">
+                          @{person.username}
+                        </p>
+                      </div>
+                    </button>
+                    <FriendActionButton
+                      targetUserId={person.id}
+                      targetDisplayName={person.displayName}
+                      status={getRelationship(person.id)}
+                      compact
+                      onChanged={async () => {
+                        await Promise.all([refetchOverview(), refetchThreads()]);
+                      }}
+                    />
+                  </div>
                 ))}
               </div>
             ) : null}

@@ -365,6 +365,14 @@ export function CallsProvider({ userId, children }: CallsProviderProps) {
         window.dispatchEvent(
           new CustomEvent("chat-private:thread-ping", { detail: payload.payload }),
         );
+      })
+      .on("broadcast", { event: "friend:changed" }, (payload) => {
+        if (!active || typeof window === "undefined") {
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent("chat-private:friend-changed", { detail: payload.payload }),
+        );
       });
 
     const setupSubscription = async () => {
