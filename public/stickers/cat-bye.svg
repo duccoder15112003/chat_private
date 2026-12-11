@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <circle cx="64" cy="64" r="58" fill="#F0FDF4"/>
+  <path d="M28 50L34 22L54 38Z" fill="#FDBA74" stroke="#1E293B" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M100 50L94 22L74 38Z" fill="#FDBA74" stroke="#1E293B" stroke-width="3" stroke-linejoin="round"/>
+  <ellipse cx="64" cy="70" rx="38" ry="33" fill="#FED7AA" stroke="#1E293B" stroke-width="3"/>
+  <circle cx="50" cy="66" r="4" fill="#1E293B"/>
+  <path d="M74 65Q79 60 84 65" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/>
+  <path d="M56 77Q64 83 72 77" stroke="#1E293B" stroke-width="3" stroke-linecap="round"/>
+  <rect x="74" y="16" width="42" height="20" rx="10" fill="#0D9488"/>
+  <text x="95" y="30" text-anchor="middle" font-family="sans-serif" font-size="10.5" font-weight="700" fill="#FFFFFF">BYE!</text>
+</svg>

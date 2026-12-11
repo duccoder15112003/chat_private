@@ -1,0 +1,188 @@
+/* SPDX-License-Identifier: MIT */
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --color-primary: #2563eb;
+  --color-on-primary: #ffffff;
+  --color-secondary: #4f46e5;
+  --color-on-secondary: #ffffff;
+  --color-accent: #047857;
+  --color-on-accent: #ffffff;
+  --color-online: #10b981;
+  --color-background: #ffffff;
+  --color-foreground: #0f172a;
+  --color-card: #ffffff;
+  --color-card-foreground: #0f172a;
+  --color-popover: #ffffff;
+  --color-popover-foreground: #0f172a;
+  --color-muted: #f1f5fd;
+  --color-muted-foreground: #475569;
+  --color-border: #dce5f7;
+  --color-input: #cbd5e1;
+  --color-destructive: #dc2626;
+  --color-on-destructive: #ffffff;
+  --color-warning: #b45309;
+  --color-ring: #2563eb;
+  --color-bubble-in: #f1f5f9;
+  --color-bubble-in-fg: #0f172a;
+  --color-bubble-out: #2563eb;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #ffffff;
+  --sidebar-width: 320px;
+  --info-sidebar-width: 320px;
+}
+
+.dark {
+  --color-primary: #60a5fa;
+  --color-on-primary: #091326;
+  --color-secondary: #818cf8;
+  --color-on-secondary: #0b1026;
+  --color-accent: #34d399;
+  --color-on-accent: #042419;
+  --color-online: #34d399;
+  --color-background: #0b1120;
+  --color-foreground: #f8fafc;
+  --color-card: #0f172a;
+  --color-card-foreground: #f8fafc;
+  --color-popover: #131c31;
+  --color-popover-foreground: #f8fafc;
+  --color-muted: #162033;
+  --color-muted-foreground: #94a3b8;
+  --color-border: #24324b;
+  --color-input: #334155;
+  --color-destructive: #f87171;
+  --color-on-destructive: #2c0707;
+  --color-warning: #fbbf24;
+  --color-ring: #60a5fa;
+  --color-bubble-in: #1e293b;
+  --color-bubble-in-fg: #f8fafc;
+  --color-bubble-out: #2563eb;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #0b1120;
+}
+
+/* 6 Chat Thread Themes (all outgoing text maintains >= 4.5:1 contrast) */
+[data-chat-theme="classic"] {
+  --color-bubble-out: #2563eb;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #ffffff;
+}
+.dark [data-chat-theme="classic"] {
+  --color-bubble-out: #2563eb;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #0b1120;
+}
+
+[data-chat-theme="ocean"] {
+  --color-bubble-out: #0369a1;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #f0f9ff;
+}
+.dark [data-chat-theme="ocean"] {
+  --color-thread-surface: #081c2e;
+}
+
+[data-chat-theme="emerald"] {
+  --color-bubble-out: #047857;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #ecfdf5;
+}
+.dark [data-chat-theme="emerald"] {
+  --color-thread-surface: #062019;
+}
+
+[data-chat-theme="sunset"] {
+  --color-bubble-out: #c2410c;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #fff7ed;
+}
+.dark [data-chat-theme="sunset"] {
+  --color-thread-surface: #231108;
+}
+
+[data-chat-theme="violet"] {
+  --color-bubble-out: #6d28d9;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #f5f3ff;
+}
+.dark [data-chat-theme="violet"] {
+  --color-thread-surface: #160e2b;
+}
+
+[data-chat-theme="graphite"] {
+  --color-bubble-out: #334155;
+  --color-bubble-out-fg: #ffffff;
+  --color-thread-surface: #f8fafc;
+}
+.dark [data-chat-theme="graphite"] {
+  --color-thread-surface: #111827;
+}
+
+@theme inline {
+  --color-primary: var(--color-primary);
+  --color-on-primary: var(--color-on-primary);
+  --color-secondary: var(--color-secondary);
+  --color-on-secondary: var(--color-on-secondary);
+  --color-accent: var(--color-accent);
+  --color-on-accent: var(--color-on-accent);
+  --color-online: var(--color-online);
+  --color-background: var(--color-background);
+  --color-foreground: var(--color-foreground);
+  --color-card: var(--color-card);
+  --color-card-foreground: var(--color-card-foreground);
+  --color-popover: var(--color-popover);
+  --color-popover-foreground: var(--color-popover-foreground);
+  --color-muted: var(--color-muted);
+  --color-muted-foreground: var(--color-muted-foreground);
+  --color-border: var(--color-border);
+  --color-input: var(--color-input);
+  --color-destructive: var(--color-destructive);
+  --color-on-destructive: var(--color-on-destructive);
+  --color-warning: var(--color-warning);
+  --color-ring: var(--color-ring);
+  --color-bubble-in: var(--color-bubble-in);
+  --color-bubble-in-fg: var(--color-bubble-in-fg);
+  --color-bubble-out: var(--color-bubble-out);
+  --color-bubble-out-fg: var(--color-bubble-out-fg);
+  --color-thread-surface: var(--color-thread-surface);
+  --font-sans: var(--font-plus-jakarta), "Plus Jakarta Sans", system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border);
+  }
+
+  html,
+  body {
+    background-color: var(--color-background);
+    color: var(--color-foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
