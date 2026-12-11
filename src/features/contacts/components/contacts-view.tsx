@@ -5,6 +5,8 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Clock,
+  Inbox,
   MessageSquarePlus,
   Search,
   ShieldOff,
@@ -19,45 +21,42 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useChatShell } from "@/features/chat/hooks/use-chat-shell";
 import {
-  addContactAction,
-  getContactsOverviewAction,
-  removeContactAction,
+  type ContactsOverviewData,
   searchUsersAction,
   startDirectChatAction,
   unblockUserAction,
+  unfriendUserAction,
 } from "@/features/contacts/actions";
-import { getInitials } from "@/lib/utils";
+import { FriendActionButton } from "@/features/contacts/components/friend-action-button";
+import { useFriendsOverview } from "@/features/contacts/hooks/use-friends-overview";
+import { formatRelativeTimeVi, getInitials } from "@/lib/utils";
 import type { PublicProfile } from "@/types/domain";
 
 interface ContactsViewProps {
-  initialContacts: PublicProfile[];
-  initialBlockedUsers: PublicProfile[];
+  initialOverview: ContactsOverviewData;
 }
 
-export function ContactsView({
-  initialContacts,
-  initialBlockedUsers,
-}: ContactsViewProps) {
+export function ContactsView({ initialOverview }: ContactsViewProps) {
   const router = useRouter();
-  const [contacts, setContacts] = React.useState<PublicProfile[]>(initialContacts);
-  const [blockedUsers, setBlockedUsers] =
-    React.useState<PublicProfile[]>(initialBlockedUsers);
+  const { currentUser, refetchThreads } = useChatShell();
+  const {
+    contacts,
+    incomingRequests,
+    outgoingRequests,
+    blockedUsers,
+    getRelationship,
+    refetchOverview,
+  } = useFriendsOverview(currentUser.id, initialOverview);
+
   const [searchQuery, setSearchQuery] = React.useState("");
   const [searchResults, setSearchResults] = React.useState<PublicProfile[]>([]);
   const [isSearching, setIsSearching] = React.useState(false);
   const [searchError, setSearchError] = React.useState<string | null>(null);
   const [pendingActionId, setPendingActionId] = React.useState<string | null>(null);
 
-  const contactIds = React.useMemo(() => new Set(contacts.map((c) => c.id)), [contacts]);
-
-  const refreshOverview = React.useCallback(async () => {
-    const res = await getContactsOverviewAction();
-    if (res.ok && res.data) {
-      setContacts(res.data.contacts);
-      setBlockedUsers(res.data.blockedUsers);
-    }
-  }, []);
+  const defaultTab = incomingRequests.length > 0 ? "incoming" : "contacts";
 
   React.useEffect(() => {
     const trimmed = searchQuery.trim();
@@ -84,6 +83,10 @@ export function ContactsView({
   const displayedSearchResults = searchQuery.trim().length < 2 ? [] : searchResults;
   const displayedSearchError = searchQuery.trim().length < 2 ? null : searchError;
 
+  const handleFriendChanged = React.useCallback(async () => {
+    await Promise.all([refetchOverview(), refetchThreads()]);
+  }, [refetchOverview, refetchThreads]);
+
   const handleStartChat = async (targetUserId: string) => {
     setPendingActionId(targetUserId);
     const res = await startDirectChatAction(targetUserId);
@@ -95,28 +98,16 @@ export function ContactsView({
     router.push(`/chat/${res.data.threadId}`);
   };
 
-  const handleAddContact = async (profile: PublicProfile) => {
+  const handleUnfriend = async (profile: PublicProfile) => {
     setPendingActionId(profile.id);
-    const res = await addContactAction(profile.id);
+    const res = await unfriendUserAction(profile.id);
     setPendingActionId(null);
     if (!res.ok) {
-      toast.error(res.error ?? "Không thể thêm vào danh bạ.");
+      toast.error(res.error ?? "Không thể hủy kết bạn.");
       return;
     }
-    toast.success(`Đã thêm ${profile.displayName} vào danh bạ.`);
-    await refreshOverview();
-  };
-
-  const handleRemoveContact = async (profile: PublicProfile) => {
-    setPendingActionId(profile.id);
-    const res = await removeContactAction(profile.id);
-    setPendingActionId(null);
-    if (!res.ok) {
-      toast.error(res.error ?? "Không thể xóa khỏi danh bạ.");
-      return;
-    }
-    toast.success(`Đã xóa ${profile.displayName} khỏi danh bạ.`);
-    setContacts((prev) => prev.filter((item) => item.id !== profile.id));
+    toast.success(`Đã hủy kết bạn với ${profile.displayName}.`);
+    await handleFriendChanged();
   };
 
   const handleUnblock = async (profile: PublicProfile) => {
@@ -128,7 +119,7 @@ export function ContactsView({
       return;
     }
     toast.success(`Đã bỏ chặn ${profile.displayName}.`);
-    setBlockedUsers((prev) => prev.filter((item) => item.id !== profile.id));
+    await handleFriendChanged();
   };
 
   return (
@@ -144,9 +135,9 @@ export function ContactsView({
           <ArrowLeft className="size-5" aria-hidden="true" />
         </Button>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold text-foreground">Danh bạ</h1>
+          <h1 className="truncate text-lg font-semibold text-foreground">Bạn bè</h1>
           <p className="truncate text-xs text-muted-foreground">
-            Tìm người dùng theo tên, username hoặc email chính xác
+            Tìm kiếm, gửi lời mời kết bạn và quản lý danh sách bạn bè
           </p>
         </div>
         <Button
@@ -162,9 +153,13 @@ export function ContactsView({
 
       <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
         <div className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-          <section aria-label="Tìm kiếm người dùng" className="space-y-3">
-            <label htmlFor="contacts-search-input" className="sr-only">
-              Tìm người dùng theo tên, username hoặc email
+          <section aria-label="Tìm kiếm và kết bạn" className="space-y-3">
+            <label
+              htmlFor="contacts-search-input"
+              className="flex items-center gap-1.5 text-sm font-medium text-foreground"
+            >
+              <UserPlus className="size-4 text-primary" aria-hidden="true" />
+              <span>Tìm bạn mới</span>
             </label>
             <div className="relative">
               <Search
@@ -176,7 +171,7 @@ export function ContactsView({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Tìm theo tên, @username hoặc email chính xác..."
+                placeholder="Nhập tên, @username hoặc email chính xác..."
                 className="pl-10"
               />
             </div>
@@ -203,12 +198,12 @@ export function ContactsView({
                 ) : (
                   <ul className="divide-y divide-border">
                     {displayedSearchResults.map((person) => {
-                      const isContact = contactIds.has(person.id);
+                      const relation = getRelationship(person.id);
                       const busy = pendingActionId === person.id;
                       return (
                         <li
                           key={person.id}
-                          className="flex items-center justify-between gap-3 py-2.5"
+                          className="flex flex-wrap items-center justify-between gap-3 py-2.5"
                         >
                           <div className="flex min-w-0 items-center gap-3">
                             <Avatar className="size-10">
@@ -231,19 +226,13 @@ export function ContactsView({
                           </div>
 
                           <div className="flex shrink-0 items-center gap-2">
-                            {isContact ? (
-                              <Badge variant="secondary">Trong danh bạ</Badge>
-                            ) : (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => void handleAddContact(person)}
-                              >
-                                <UserPlus className="size-4" aria-hidden="true" />
-                                <span className="hidden sm:inline">Thêm bạn</span>
-                              </Button>
-                            )}
+                            <FriendActionButton
+                              targetUserId={person.id}
+                              targetDisplayName={person.displayName}
+                              status={relation}
+                              onChanged={handleFriendChanged}
+                              compact
+                            />
                             <Button
                               size="sm"
                               disabled={busy}
@@ -262,17 +251,142 @@ export function ContactsView({
             ) : null}
           </section>
 
-          <Tabs defaultValue="contacts" className="w-full">
-            <TabsList className="w-full justify-start">
-              <TabsTrigger value="contacts" className="flex-1 gap-2">
-                <Users className="size-4" aria-hidden="true" />
-                <span>Danh bạ ({contacts.length})</span>
+          <Tabs defaultValue={defaultTab} className="w-full">
+            <TabsList className="grid w-full grid-cols-2 sm:grid-cols-4">
+              <TabsTrigger value="incoming" className="gap-1.5">
+                <Inbox className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Lời mời</span>
+                {incomingRequests.length > 0 ? (
+                  <Badge variant="destructive" className="h-5 px-1.5 text-[11px]">
+                    {incomingRequests.length}
+                  </Badge>
+                ) : null}
               </TabsTrigger>
-              <TabsTrigger value="blocked" className="flex-1 gap-2">
-                <ShieldOff className="size-4" aria-hidden="true" />
-                <span>Đã chặn ({blockedUsers.length})</span>
+              <TabsTrigger value="outgoing" className="gap-1.5">
+                <Clock className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Đã gửi ({outgoingRequests.length})</span>
+              </TabsTrigger>
+              <TabsTrigger value="contacts" className="gap-1.5">
+                <Users className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Bạn bè ({contacts.length})</span>
+              </TabsTrigger>
+              <TabsTrigger value="blocked" className="gap-1.5">
+                <ShieldOff className="size-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">Đã chặn ({blockedUsers.length})</span>
               </TabsTrigger>
             </TabsList>
+
+            <TabsContent value="incoming">
+              {incomingRequests.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/30 px-6 py-10 text-center">
+                  <Inbox
+                    className="mb-3 size-8 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <p className="text-sm font-medium text-foreground">
+                    Không có lời mời kết bạn nào
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Khi có người gửi lời mời kết bạn, bạn sẽ thấy ngay tại đây.
+                  </p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
+                  {incomingRequests.map((req) => (
+                    <li
+                      key={req.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Avatar className="size-11">
+                          <AvatarImage
+                            src={req.profile.avatarUrl ?? undefined}
+                            alt={req.profile.displayName}
+                          />
+                          <AvatarFallback>
+                            {getInitials(req.profile.displayName)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {req.profile.displayName}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            @{req.profile.username} ·{" "}
+                            {formatRelativeTimeVi(req.createdAt)}
+                          </p>
+                          {req.message ? (
+                            <p className="mt-1 text-xs text-foreground/80">
+                              &ldquo;{req.message}&rdquo;
+                            </p>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <FriendActionButton
+                        targetUserId={req.profile.id}
+                        targetDisplayName={req.profile.displayName}
+                        status={{ relation: "incoming_pending", requestId: req.id }}
+                        onChanged={handleFriendChanged}
+                        compact
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </TabsContent>
+
+            <TabsContent value="outgoing">
+              {outgoingRequests.length === 0 ? (
+                <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/30 px-6 py-10 text-center">
+                  <Clock
+                    className="mb-3 size-8 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <p className="text-sm font-medium text-foreground">
+                    Chưa có lời mời nào đang chờ phản hồi
+                  </p>
+                </div>
+              ) : (
+                <ul className="divide-y divide-border rounded-2xl border border-border bg-card px-4">
+                  {outgoingRequests.map((req) => (
+                    <li
+                      key={req.id}
+                      className="flex flex-wrap items-center justify-between gap-3 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Avatar className="size-11">
+                          <AvatarImage
+                            src={req.profile.avatarUrl ?? undefined}
+                            alt={req.profile.displayName}
+                          />
+                          <AvatarFallback>
+                            {getInitials(req.profile.displayName)}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold text-foreground">
+                            {req.profile.displayName}
+                          </p>
+                          <p className="truncate text-xs text-muted-foreground">
+                            @{req.profile.username} · Đã gửi{" "}
+                            {formatRelativeTimeVi(req.createdAt)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <FriendActionButton
+                        targetUserId={req.profile.id}
+                        targetDisplayName={req.profile.displayName}
+                        status={{ relation: "outgoing_pending", requestId: req.id }}
+                        onChanged={handleFriendChanged}
+                        compact
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </TabsContent>
 
             <TabsContent value="contacts">
               {contacts.length === 0 ? (
@@ -282,10 +396,11 @@ export function ContactsView({
                     aria-hidden="true"
                   />
                   <p className="text-sm font-medium text-foreground">
-                    Danh bạ của bạn đang trống
+                    Bạn chưa có bạn bè nào
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Tìm kiếm người dùng ở trên để kết nối và trò chuyện nhanh hơn.
+                    Tìm kiếm người dùng ở trên để gửi lời mời kết bạn và trò chuyện nhanh
+                    hơn.
                   </p>
                 </div>
               ) : (
@@ -330,8 +445,8 @@ export function ContactsView({
                             variant="ghost"
                             size="icon-sm"
                             disabled={busy}
-                            aria-label={`Xóa ${person.displayName} khỏi danh bạ`}
-                            onClick={() => void handleRemoveContact(person)}
+                            aria-label={`Hủy kết bạn với ${person.displayName}`}
+                            onClick={() => void handleUnfriend(person)}
                           >
                             <UserX
                               className="size-4 text-muted-foreground"

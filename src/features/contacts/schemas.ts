@@ -13,6 +13,25 @@ export const userTargetSchema = z.object({
   targetUserId: z.string().uuid("Mã người dùng không hợp lệ."),
 });
 
+export const sendFriendRequestSchema = z.object({
+  targetUserId: z.string().uuid("Mã người dùng không hợp lệ."),
+  message: z
+    .string()
+    .trim()
+    .max(150, "Lời nhắn kết bạn tối đa 150 ký tự.")
+    .optional()
+    .default(""),
+});
+
+export const respondFriendRequestSchema = z.object({
+  requestId: z.string().uuid("Mã lời mời kết bạn không hợp lệ."),
+  action: z.enum(["accept", "decline"]),
+});
+
+export const cancelFriendRequestSchema = z.object({
+  requestId: z.string().uuid("Mã lời mời kết bạn không hợp lệ."),
+});
+
 export const reportTargetSchema = z.object({
   targetType: z.enum(["message", "thread", "user"]),
   targetId: z.string().uuid("Mã đối tượng báo cáo không hợp lệ."),

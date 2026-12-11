@@ -22,6 +22,8 @@ import { useThreadRealtime } from "@/features/chat/hooks/use-chat-realtime";
 import { useChatShell } from "@/features/chat/hooks/use-chat-shell";
 import { getOtherDirectMember } from "@/features/chat/utils/format";
 import { blockUserAction, unblockUserAction } from "@/features/contacts/actions";
+import { FriendActionButton } from "@/features/contacts/components/friend-action-button";
+import { useFriendsOverview } from "@/features/contacts/hooks/use-friends-overview";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type {
   AttachmentDTO,
@@ -73,6 +75,7 @@ export function ConversationView({
     setRightSidebarOpen,
     onlineUserIds,
   } = useChatShell();
+  const { getRelationship, refetchOverview } = useFriendsOverview(currentUser.id);
 
   const thread = React.useMemo(
     () => threads.find((t) => t.id === initialThread.id) ?? initialThread,
@@ -525,6 +528,37 @@ export function ConversationView({
             </div>
           </div>
         ) : null}
+
+        {!isBlocked &&
+          !isPendingRequest &&
+          thread.type === "direct" &&
+          otherDirect &&
+          (() => {
+            const rel = getRelationship(otherDirect.userId);
+            if (rel.relation === "friends" || rel.relation === "blocked") {
+              return null;
+            }
+            const bannerText =
+              rel.relation === "incoming_pending"
+                ? `${otherDirect.profile.displayName} đã gửi lời mời kết bạn cho bạn.`
+                : rel.relation === "outgoing_pending"
+                  ? `Đã gửi lời mời kết bạn tới ${otherDirect.profile.displayName}.`
+                  : `Bạn và ${otherDirect.profile.displayName} chưa là bạn bè.`;
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/40 px-4 py-2 text-sm">
+                <p className="text-xs text-muted-foreground sm:text-sm">{bannerText}</p>
+                <FriendActionButton
+                  targetUserId={otherDirect.userId}
+                  targetDisplayName={otherDirect.profile.displayName}
+                  status={rel}
+                  compact
+                  onChanged={async () => {
+                    await Promise.all([refetchOverview(), refetchThreads()]);
+                  }}
+                />
+              </div>
+            );
+          })()}
 
         {isBlocked ? (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-destructive/10 px-4 py-2.5 text-sm text-destructive">

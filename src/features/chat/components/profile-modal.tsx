@@ -3,7 +3,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { MessageSquarePlus, ShieldAlert, UserPlus } from "lucide-react";
+import { MessageSquarePlus, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -14,12 +14,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { useChatShell } from "@/features/chat/hooks/use-chat-shell";
 import { getActiveStatusLabel } from "@/features/chat/utils/format";
-import {
-  addContactAction,
-  blockUserAction,
-  startDirectChatAction,
-} from "@/features/contacts/actions";
+import { blockUserAction, startDirectChatAction } from "@/features/contacts/actions";
+import { FriendActionButton } from "@/features/contacts/components/friend-action-button";
+import { useFriendsOverview } from "@/features/contacts/hooks/use-friends-overview";
 import { getInitials } from "@/lib/utils";
 import type { PublicProfile } from "@/types/domain";
 
@@ -41,11 +40,16 @@ export function ProfileModal({
   onBlocked,
 }: ProfileModalProps) {
   const router = useRouter();
+  const { currentUser, refetchThreads } = useChatShell();
+  const { getRelationship, refetchOverview } = useFriendsOverview(currentUser.id);
   const [busy, setBusy] = React.useState(false);
 
   if (!profile) {
     return null;
   }
+
+  const isSelf = profile.id === currentUser.id;
+  const relationship = getRelationship(profile.id);
 
   const activeText = getActiveStatusLabel(
     profile,
@@ -65,17 +69,6 @@ export function ProfileModal({
     router.push(`/chat/${res.data.threadId}`);
   };
 
-  const handleAddContact = async () => {
-    setBusy(true);
-    const res = await addContactAction(profile.id);
-    setBusy(false);
-    if (!res.ok) {
-      toast.error(res.error ?? "Không thể thêm vào danh bạ.");
-      return;
-    }
-    toast.success(`Đã thêm ${profile.displayName} vào danh bạ.`);
-  };
-
   const handleBlock = async () => {
     setBusy(true);
     const res = await blockUserAction(profile.id);
@@ -85,6 +78,7 @@ export function ProfileModal({
       return;
     }
     toast.success(`Đã chặn ${profile.displayName}.`);
+    await refetchOverview();
     onOpenChange(false);
     onBlocked?.();
   };
@@ -120,29 +114,33 @@ export function ProfileModal({
           ) : null}
         </div>
 
-        <div className="flex flex-col gap-2">
-          <Button disabled={busy} onClick={() => void handleMessage()}>
-            <MessageSquarePlus className="size-4" aria-hidden="true" />
-            <span>Nhắn tin</span>
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => void handleAddContact()}
-          >
-            <UserPlus className="size-4" aria-hidden="true" />
-            <span>Thêm vào danh bạ</span>
-          </Button>
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void handleBlock()}
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <ShieldAlert className="size-4" aria-hidden="true" />
-            <span>Chặn người dùng này</span>
-          </Button>
-        </div>
+        {!isSelf ? (
+          <div className="flex flex-col gap-2">
+            <Button disabled={busy} onClick={() => void handleMessage()}>
+              <MessageSquarePlus className="size-4" aria-hidden="true" />
+              <span>Nhắn tin</span>
+            </Button>
+            <FriendActionButton
+              targetUserId={profile.id}
+              targetDisplayName={profile.displayName}
+              status={relationship}
+              allowUnfriend
+              className="w-full justify-center"
+              onChanged={async () => {
+                await Promise.all([refetchOverview(), refetchThreads()]);
+              }}
+            />
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => void handleBlock()}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <ShieldAlert className="size-4" aria-hidden="true" />
+              <span>Chặn người dùng này</span>
+            </Button>
+          </div>
+        ) : null}
       </DialogContent>
     </Dialog>
   );

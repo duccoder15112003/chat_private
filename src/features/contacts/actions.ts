@@ -2,15 +2,23 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { dispatchFriendRequestPush } from "@/lib/push/dispatch";
 import { enforceServerRateLimit, RateLimitError } from "@/lib/rate-limit";
 import { UnauthorizedError } from "@/lib/security/errors";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { requireAuthenticatedUser } from "@/lib/supabase/server";
-import type { PublicProfile } from "@/types/domain";
+import type {
+  FriendRequestDTO,
+  FriendRequestStatus,
+  PublicProfile,
+} from "@/types/domain";
 import {
+  cancelFriendRequestSchema,
   EMAIL_SEARCH_REGEX,
   reportTargetSchema,
+  respondFriendRequestSchema,
   searchUsersSchema,
+  sendFriendRequestSchema,
   userTargetSchema,
 } from "./schemas";
 
@@ -22,6 +30,8 @@ export interface ActionResult<T = undefined> {
 
 export interface ContactsOverviewData {
   contacts: PublicProfile[];
+  incomingRequests: FriendRequestDTO[];
+  outgoingRequests: FriendRequestDTO[];
   blockedUsers: PublicProfile[];
 }
 
@@ -155,13 +165,29 @@ export async function getContactsOverviewAction(): Promise<
   try {
     const { supabase, user } = await requireAuthenticatedUser();
 
-    const [contactsRes, blocksRes] = await Promise.all([
+    const [contactsRes, incomingRes, outgoingRes, blocksRes] = await Promise.all([
       supabase
         .from("contacts")
         .select(
           "contact_user_id, created_at, profiles!contacts_contact_user_id_fkey(id, username, display_name, avatar_url, bio)",
         )
         .eq("user_id", user.id)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("friend_requests")
+        .select(
+          "id, sender_id, receiver_id, status, message, created_at, responded_at, sender:profiles!friend_requests_sender_id_fkey(id, username, display_name, avatar_url, bio)",
+        )
+        .eq("receiver_id", user.id)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("friend_requests")
+        .select(
+          "id, sender_id, receiver_id, status, message, created_at, responded_at, receiver:profiles!friend_requests_receiver_id_fkey(id, username, display_name, avatar_url, bio)",
+        )
+        .eq("sender_id", user.id)
+        .eq("status", "pending")
         .order("created_at", { ascending: false }),
       supabase
         .from("blocks")
@@ -172,8 +198,8 @@ export async function getContactsOverviewAction(): Promise<
         .order("created_at", { ascending: false }),
     ]);
 
-    if (contactsRes.error || blocksRes.error) {
-      return { ok: false, error: "Không thể tải danh bạ lúc này." };
+    if (contactsRes.error || incomingRes.error || outgoingRes.error || blocksRes.error) {
+      return { ok: false, error: "Không thể tải danh sách bạn bè lúc này." };
     }
 
     const contactIds = (contactsRes.data ?? []).map((item) => item.contact_user_id);
@@ -204,6 +230,56 @@ export async function getContactsOverviewAction(): Promise<
       });
     }
 
+    const incomingRequests: FriendRequestDTO[] = [];
+    for (const row of incomingRes.data ?? []) {
+      const profile = row.sender;
+      if (!profile) {
+        continue;
+      }
+      incomingRequests.push({
+        id: row.id,
+        senderId: row.sender_id,
+        receiverId: row.receiver_id,
+        status: row.status as FriendRequestStatus,
+        message: row.message,
+        createdAt: row.created_at,
+        respondedAt: row.responded_at,
+        profile: {
+          id: profile.id,
+          username: profile.username,
+          displayName: profile.display_name,
+          avatarUrl: profile.avatar_url,
+          bio: profile.bio,
+          lastActiveAt: null,
+        },
+      });
+    }
+
+    const outgoingRequests: FriendRequestDTO[] = [];
+    for (const row of outgoingRes.data ?? []) {
+      const profile = row.receiver;
+      if (!profile) {
+        continue;
+      }
+      outgoingRequests.push({
+        id: row.id,
+        senderId: row.sender_id,
+        receiverId: row.receiver_id,
+        status: row.status as FriendRequestStatus,
+        message: row.message,
+        createdAt: row.created_at,
+        respondedAt: row.responded_at,
+        profile: {
+          id: profile.id,
+          username: profile.username,
+          displayName: profile.display_name,
+          avatarUrl: profile.avatar_url,
+          bio: profile.bio,
+          lastActiveAt: null,
+        },
+      });
+    }
+
     const blockedUsers: PublicProfile[] = [];
     for (const row of blocksRes.data ?? []) {
       const profile = row.profiles;
@@ -220,16 +296,171 @@ export async function getContactsOverviewAction(): Promise<
       });
     }
 
-    return { ok: true, data: { contacts, blockedUsers } };
+    return {
+      ok: true,
+      data: { contacts, incomingRequests, outgoingRequests, blockedUsers },
+    };
   } catch (error) {
     if (error instanceof UnauthorizedError) {
       return { ok: false, error: error.message };
     }
-    return { ok: false, error: "Không thể tải danh sách liên hệ." };
+    return { ok: false, error: "Không thể tải danh sách bạn bè." };
   }
 }
 
-export async function addContactAction(targetUserId: string): Promise<ActionResult> {
+export async function sendFriendRequestAction(
+  targetUserId: string,
+  message = "",
+): Promise<ActionResult<{ status: string; requestId?: string }>> {
+  try {
+    const { supabase, user } = await requireAuthenticatedUser();
+    const parsed = sendFriendRequestSchema.safeParse({ targetUserId, message });
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: parsed.error.issues[0]?.message ?? "Thông tin kết bạn không hợp lệ.",
+      };
+    }
+
+    if (parsed.data.targetUserId === user.id) {
+      return { ok: false, error: "Không thể tự gửi lời mời kết bạn cho chính mình." };
+    }
+
+    const { data, error } = await supabase.rpc("send_friend_request", {
+      p_target_user_id: parsed.data.targetUserId,
+      p_message: parsed.data.message,
+    });
+
+    if (error) {
+      const msg = error.message.toLowerCase();
+      if (msg.includes("rate limit")) {
+        return {
+          ok: false,
+          error: "Bạn đã gửi quá nhiều lời mời kết bạn gần đây. Vui lòng thử lại sau.",
+        };
+      }
+      if (msg.includes("block")) {
+        return {
+          ok: false,
+          error: "Không thể gửi lời mời kết bạn do thiết lập chặn giữa hai người dùng.",
+        };
+      }
+      return { ok: false, error: "Không thể gửi lời mời kết bạn lúc này." };
+    }
+
+    const payload = (data ?? {}) as { status?: string; request_id?: string };
+    const status = payload.status ?? "pending";
+
+    if (status === "pending") {
+      void dispatchFriendRequestPush({
+        recipientId: parsed.data.targetUserId,
+        actorId: user.id,
+        event: "received",
+      });
+    } else if (status === "accepted") {
+      void dispatchFriendRequestPush({
+        recipientId: parsed.data.targetUserId,
+        actorId: user.id,
+        event: "accepted",
+      });
+    }
+
+    revalidatePath("/contacts");
+    revalidatePath("/chat");
+    return {
+      ok: true,
+      data: {
+        status,
+        requestId: payload.request_id,
+      },
+    };
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: false, error: "Không thể gửi lời mời kết bạn." };
+  }
+}
+
+export async function respondFriendRequestAction(
+  requestId: string,
+  action: "accept" | "decline",
+): Promise<ActionResult<{ status: string }>> {
+  try {
+    const { supabase, user } = await requireAuthenticatedUser();
+    const parsed = respondFriendRequestSchema.safeParse({ requestId, action });
+    if (!parsed.success) {
+      return {
+        ok: false,
+        error: parsed.error.issues[0]?.message ?? "Yêu cầu phản hồi không hợp lệ.",
+      };
+    }
+
+    const { data, error } = await supabase.rpc("respond_friend_request", {
+      p_request_id: parsed.data.requestId,
+      p_action: parsed.data.action,
+    });
+
+    if (error) {
+      const msg = error.message.toLowerCase();
+      if (msg.includes("block")) {
+        return {
+          ok: false,
+          error: "Không thể chấp nhận lời mời do thiết lập chặn giữa hai người dùng.",
+        };
+      }
+      return { ok: false, error: "Không thể xử lý lời mời kết bạn lúc này." };
+    }
+
+    const payload = (data ?? {}) as { status?: string; sender_id?: string };
+    if (payload.status === "accepted" && typeof payload.sender_id === "string") {
+      void dispatchFriendRequestPush({
+        recipientId: payload.sender_id,
+        actorId: user.id,
+        event: "accepted",
+      });
+    }
+
+    revalidatePath("/contacts");
+    revalidatePath("/chat");
+    return { ok: true, data: { status: payload.status ?? parsed.data.action } };
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: false, error: "Không thể phản hồi lời mời kết bạn." };
+  }
+}
+
+export async function cancelFriendRequestAction(
+  requestId: string,
+): Promise<ActionResult> {
+  try {
+    const { supabase } = await requireAuthenticatedUser();
+    const parsed = cancelFriendRequestSchema.safeParse({ requestId });
+    if (!parsed.success) {
+      return { ok: false, error: "Mã lời mời kết bạn không hợp lệ." };
+    }
+
+    const { error } = await supabase.rpc("cancel_friend_request", {
+      p_request_id: parsed.data.requestId,
+    });
+
+    if (error) {
+      return { ok: false, error: "Không thể hủy lời mời kết bạn lúc này." };
+    }
+
+    revalidatePath("/contacts");
+    return { ok: true };
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: false, error: "Không thể hủy lời mời kết bạn." };
+  }
+}
+
+export async function unfriendUserAction(targetUserId: string): Promise<ActionResult> {
   try {
     const { supabase, user } = await requireAuthenticatedUser();
     const parsed = userTargetSchema.safeParse({ targetUserId });
@@ -238,57 +469,35 @@ export async function addContactAction(targetUserId: string): Promise<ActionResu
     }
 
     if (parsed.data.targetUserId === user.id) {
-      return { ok: false, error: "Không thể tự thêm chính mình vào danh bạ." };
+      return { ok: false, error: "Không thể tự hủy kết bạn với chính mình." };
     }
 
-    const { error } = await supabase.from("contacts").upsert(
-      {
-        user_id: user.id,
-        contact_user_id: parsed.data.targetUserId,
-      },
-      { onConflict: "user_id,contact_user_id" },
-    );
+    const { error } = await supabase.rpc("unfriend_user", {
+      p_target_user_id: parsed.data.targetUserId,
+    });
 
     if (error) {
-      return { ok: false, error: "Không thể thêm người này vào danh bạ." };
+      return { ok: false, error: "Không thể hủy kết bạn lúc này." };
     }
 
     revalidatePath("/contacts");
+    revalidatePath("/chat");
     return { ok: true };
   } catch (error) {
     if (error instanceof UnauthorizedError) {
       return { ok: false, error: error.message };
     }
-    return { ok: false, error: "Không thể thêm liên hệ." };
+    return { ok: false, error: "Không thể hủy kết bạn." };
   }
 }
 
+export async function addContactAction(targetUserId: string): Promise<ActionResult> {
+  const res = await sendFriendRequestAction(targetUserId);
+  return res.ok ? { ok: true } : { ok: false, error: res.error };
+}
+
 export async function removeContactAction(targetUserId: string): Promise<ActionResult> {
-  try {
-    const { supabase, user } = await requireAuthenticatedUser();
-    const parsed = userTargetSchema.safeParse({ targetUserId });
-    if (!parsed.success) {
-      return { ok: false, error: "Mã người dùng không hợp lệ." };
-    }
-
-    const { error } = await supabase
-      .from("contacts")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("contact_user_id", parsed.data.targetUserId);
-
-    if (error) {
-      return { ok: false, error: "Không thể xóa người này khỏi danh bạ." };
-    }
-
-    revalidatePath("/contacts");
-    return { ok: true };
-  } catch (error) {
-    if (error instanceof UnauthorizedError) {
-      return { ok: false, error: error.message };
-    }
-    return { ok: false, error: "Không thể xóa liên hệ." };
-  }
+  return unfriendUserAction(targetUserId);
 }
 
 export async function blockUserAction(targetUserId: string): Promise<ActionResult> {

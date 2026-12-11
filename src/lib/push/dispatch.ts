@@ -10,8 +10,8 @@ import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import type { CallType, MessageType } from "@/types/domain";
 
 export interface WebPushNotificationPayload {
-  kind: "message" | "call";
-  threadId: string;
+  kind: "message" | "call" | "friend";
+  threadId?: string;
   messageId?: string;
   callId?: string;
   callType?: CallType;
@@ -309,5 +309,52 @@ export async function dispatchCallPush(params: {
     );
   } catch {
     // Web Push is best-effort and must never fail call creation
+  }
+}
+
+export async function dispatchFriendRequestPush(params: {
+  recipientId: string;
+  actorId: string;
+  event: "received" | "accepted";
+}): Promise<void> {
+  try {
+    const supabaseAdmin = createAdminSupabaseClient();
+
+    const [actorRes, prefRes] = await Promise.all([
+      supabaseAdmin
+        .from("profiles")
+        .select("display_name")
+        .eq("id", params.actorId)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("user_preferences")
+        .select("do_not_disturb")
+        .eq("user_id", params.recipientId)
+        .maybeSingle(),
+    ]);
+
+    if (prefRes.data?.do_not_disturb) {
+      return;
+    }
+
+    const actorName = actorRes.data?.display_name ?? "Người dùng";
+    const body =
+      params.event === "accepted"
+        ? `${actorName} đã chấp nhận lời mời kết bạn của bạn`
+        : `${actorName} đã gửi cho bạn một lời mời kết bạn`;
+
+    await dispatchPushToUsers(
+      [params.recipientId],
+      {
+        kind: "friend",
+        title: "Chat Private",
+        body,
+        tag: `friend-${params.actorId}`,
+        url: "/contacts",
+      },
+      { urgency: "normal", ttl: 60 },
+    );
+  } catch {
+    // Web Push is best-effort and must never fail friend actions
   }
 }

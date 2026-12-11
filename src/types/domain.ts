@@ -213,3 +213,24 @@ export interface UnsentAttachmentDescriptor {
   resource_type: AttachmentResourceType;
   delivery_type: AttachmentDeliveryType;
 }
+
+export type FriendRequestStatus = "pending" | "accepted" | "declined" | "canceled";
+
+export type FriendshipRelation =
+  "none" | "friends" | "outgoing_pending" | "incoming_pending" | "blocked";
+
+export interface FriendRequestDTO {
+  id: string;
+  senderId: string;
+  receiverId: string;
+  status: FriendRequestStatus;
+  message: string;
+  createdAt: string;
+  respondedAt: string | null;
+  profile: PublicProfile;
+}
+
+export interface FriendRelationshipStatus {
+  relation: FriendshipRelation;
+  requestId: string | null;
+}

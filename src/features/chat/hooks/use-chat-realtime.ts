@@ -8,6 +8,7 @@ import {
   isThreadMutedNow,
   playSubtleNotificationTone,
 } from "@/features/chat/utils/format";
+import { CONTACTS_OVERVIEW_QUERY_KEY } from "@/features/contacts/hooks/use-friends-overview";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { useChatShell } from "./use-chat-shell";
 
@@ -100,12 +101,33 @@ export function useUserPingRealtime() {
       }
     };
 
+    const handleFriendChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ status?: unknown }>).detail;
+      void queryClient.invalidateQueries({
+        queryKey: CONTACTS_OVERVIEW_QUERY_KEY(currentUser.id),
+      });
+      void queryClient.invalidateQueries({ queryKey: ["threads", currentUser.id] });
+
+      const state = latestRef.current;
+      if (
+        !state.preferences.doNotDisturb &&
+        state.preferences.soundEnabled &&
+        (detail?.status === "pending" || detail?.status === "accepted")
+      ) {
+        playSubtleNotificationTone();
+      }
+    };
+
     const handleUserChannelSubscribed = () => {
       void queryClient.invalidateQueries({ queryKey: ["threads", currentUser.id] });
+      void queryClient.invalidateQueries({
+        queryKey: CONTACTS_OVERVIEW_QUERY_KEY(currentUser.id),
+      });
       void sendHeartbeat();
     };
 
     window.addEventListener("chat-private:thread-ping", handleThreadPing);
+    window.addEventListener("chat-private:friend-changed", handleFriendChanged);
     window.addEventListener(
       "chat-private:user-channel-subscribed",
       handleUserChannelSubscribed,
@@ -122,6 +144,7 @@ export function useUserPingRealtime() {
     return () => {
       window.clearInterval(intervalId);
       window.removeEventListener("chat-private:thread-ping", handleThreadPing);
+      window.removeEventListener("chat-private:friend-changed", handleFriendChanged);
       window.removeEventListener(
         "chat-private:user-channel-subscribed",
         handleUserChannelSubscribed,
