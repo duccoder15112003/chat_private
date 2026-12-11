@@ -5,7 +5,7 @@ BEGIN;
 
 SET search_path = public, extensions, pg_temp;
 
-SELECT plan(41);
+SELECT plan(49);
 
 -- ============================================================================
 -- 1. Schema & Privacy Column Checks
@@ -571,6 +571,90 @@ SELECT is(
     AND NOT public.check_server_rate_limit('ip:srv_test', 'login', 1, 60),
   true,
   'service_role can enforce rate limit via public.check_server_rate_limit'
+);
+
+-- ============================================================================
+-- 11. Gate 2 Security Repairs: Trailing-dot Filename, Timestamp Pinning, Atomic Call RPCs
+-- ============================================================================
+
+-- Trailing-dot dangerous filename rejected by attachments_file_name_check (23514)
+SELECT throws_ok(
+  $$INSERT INTO public.attachments (message_id, cloudinary_public_id, resource_type, delivery_type, file_name, mime_type, size_bytes)
+    VALUES ('abababab-abab-4aba-8aba-abababababab', 'chat_private/test/payload', 'raw', 'authenticated', 'payload.exe.', 'application/octet-stream', 128)$$,
+  '23514',
+  NULL,
+  'Trailing-dot dangerous filename payload.exe. is rejected by attachments_file_name_check'
+);
+
+-- Authenticated client cannot spoof future created_at on messages INSERT
+SELECT set_config('role', 'authenticated', true);
+SELECT set_config('request.jwt.claims', '{"sub":"33333333-3333-4333-8333-333333333333","role":"authenticated"}', true);
+
+INSERT INTO public.messages (id, client_message_id, thread_id, sender_id, type, content, created_at)
+VALUES (
+  'f3333333-3333-4333-8333-333333333333',
+  'f3333333-3333-4333-8333-333333333301',
+  current_setting('test.group_id')::uuid,
+  '33333333-3333-4333-8333-333333333333',
+  'text',
+  'Kiem tra timestamp',
+  now() + interval '30 days'
+);
+
+SELECT ok(
+  (SELECT m.created_at <= now() + interval '5 seconds'
+   FROM public.messages m
+   WHERE m.id = 'f3333333-3333-4333-8333-333333333333'),
+  'messages INSERT pins created_at to now() for authenticated clients'
+);
+
+-- authenticated & anon cannot execute join_call_atomic or decline_call_atomic
+SELECT throws_ok(
+  $$SELECT * FROM public.join_call_atomic('cccccccc-cccc-4ccc-8ccc-cccccccccccc'::uuid, '33333333-3333-4333-8333-333333333333'::uuid)$$,
+  '42501',
+  NULL,
+  'authenticated user cannot execute public.join_call_atomic'
+);
+
+SELECT throws_ok(
+  $$SELECT * FROM public.decline_call_atomic('cccccccc-cccc-4ccc-8ccc-cccccccccccc'::uuid, '33333333-3333-4333-8333-333333333333'::uuid)$$,
+  '42501',
+  NULL,
+  'authenticated user cannot execute public.decline_call_atomic'
+);
+
+RESET role;
+SELECT set_config('request.jwt.claims', '', true);
+SELECT set_config('role', 'anon', true);
+
+SELECT throws_ok(
+  $$SELECT * FROM public.join_call_atomic('cccccccc-cccc-4ccc-8ccc-cccccccccccc'::uuid, '33333333-3333-4333-8333-333333333333'::uuid)$$,
+  '42501',
+  NULL,
+  'anon role cannot execute public.join_call_atomic'
+);
+
+SELECT throws_ok(
+  $$SELECT * FROM public.decline_call_atomic('cccccccc-cccc-4ccc-8ccc-cccccccccccc'::uuid, '33333333-3333-4333-8333-333333333333'::uuid)$$,
+  '42501',
+  NULL,
+  'anon role cannot execute public.decline_call_atomic'
+);
+
+-- service_role CAN execute join_call_atomic and decline_call_atomic
+RESET role;
+SELECT set_config('role', 'service_role', true);
+
+SELECT is(
+  (SELECT j.status FROM public.join_call_atomic('cccccccc-cccc-4ccc-8ccc-cccccccccccc'::uuid, '33333333-3333-4333-8333-333333333333'::uuid) AS j),
+  'joined',
+  'service_role can atomically join an active/ringing call via public.join_call_atomic'
+);
+
+SELECT is(
+  (SELECT d.outcome FROM public.decline_call_atomic('cccccccc-cccc-4ccc-8ccc-cccccccccccc'::uuid, '22222222-2222-4222-8222-222222222222'::uuid) AS d),
+  'participant_declined',
+  'service_role can atomically decline a call participant via public.decline_call_atomic'
 );
 
 RESET role;

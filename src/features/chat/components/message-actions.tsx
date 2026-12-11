@@ -80,7 +80,7 @@ export function MessageActions({
             setShowReactionTray((v) => !v);
             setShowFullPicker(false);
           }}
-          className="size-8 min-h-8 min-w-8 rounded-full text-muted-foreground hover:text-foreground"
+          className="size-11 min-h-11 min-w-11 rounded-full text-muted-foreground hover:text-foreground sm:size-8 sm:min-h-8 sm:min-w-8"
         >
           <SmilePlus className="size-4" aria-hidden="true" />
         </Button>
@@ -141,7 +141,7 @@ export function MessageActions({
         size="icon-sm"
         aria-label="Trả lời tin nhắn"
         onClick={onReply}
-        className="size-8 min-h-8 min-w-8 rounded-full text-muted-foreground hover:text-foreground"
+        className="size-11 min-h-11 min-w-11 rounded-full text-muted-foreground hover:text-foreground sm:size-8 sm:min-h-8 sm:min-w-8"
       >
         <Reply className="size-4" aria-hidden="true" />
       </Button>
@@ -158,7 +158,7 @@ export function MessageActions({
             variant="ghost"
             size="icon-sm"
             aria-label="Thao tác khác với tin nhắn"
-            className="size-8 min-h-8 min-w-8 rounded-full text-muted-foreground hover:text-foreground"
+            className="size-11 min-h-11 min-w-11 rounded-full text-muted-foreground hover:text-foreground sm:size-8 sm:min-h-8 sm:min-w-8"
           >
             <MoreVertical className="size-4" aria-hidden="true" />
           </Button>

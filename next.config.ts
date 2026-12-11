@@ -2,6 +2,9 @@
 import type { NextConfig } from "next";
 
 const isDev = process.env.NODE_ENV !== "production";
+const isLocalSupabase =
+  Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http://127.0.0.1")) ||
+  Boolean(process.env.NEXT_PUBLIC_SUPABASE_URL?.startsWith("http://localhost"));
 
 const connectSrc = [
   "'self'",
@@ -11,7 +14,7 @@ const connectSrc = [
   "https://res.cloudinary.com",
   "wss://*.livekit.cloud",
   "https://*.livekit.cloud",
-  ...(isDev
+  ...(isDev || isLocalSupabase
     ? [
         "http://127.0.0.1:54321",
         "ws://127.0.0.1:54321",

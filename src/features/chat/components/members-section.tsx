@@ -221,7 +221,7 @@ export function MembersSection({
                         variant="ghost"
                         size="icon-sm"
                         aria-label={`Thao tác với ${name}`}
-                        className="size-8 min-h-8 min-w-8"
+                        className="size-11 min-h-11 min-w-11 sm:size-8 sm:min-h-8 sm:min-w-8"
                       >
                         <MoreHorizontal className="size-4" aria-hidden="true" />
                       </Button>

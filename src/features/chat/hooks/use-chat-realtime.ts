@@ -40,85 +40,78 @@ export function useUserPingRealtime() {
   }, [supabase, currentUser.id]);
 
   React.useEffect(() => {
-    let active = true;
-    let channel: ReturnType<typeof supabase.channel> | null = null;
+    if (typeof window === "undefined") {
+      return;
+    }
 
-    const setup = async () => {
-      await supabase.realtime.setAuth();
-      if (!active) {
+    const handleThreadPing = (event: Event) => {
+      const detail = (event as CustomEvent<{ thread_id?: unknown }>).detail;
+      const pingThreadId =
+        typeof detail?.thread_id === "string" ? detail.thread_id : null;
+
+      void queryClient.invalidateQueries({ queryKey: ["threads", currentUser.id] });
+      if (pingThreadId) {
+        void queryClient.invalidateQueries({
+          queryKey: ["messages", pingThreadId],
+        });
+      }
+
+      const state = latestRef.current;
+      const targetThread = pingThreadId
+        ? state.threads.find((t) => t.id === pingThreadId)
+        : undefined;
+      const isMuted = isThreadMutedNow(
+        targetThread?.settings?.isMuted,
+        targetThread?.settings?.muteUntil,
+      );
+
+      if (state.preferences.doNotDisturb || isMuted) {
         return;
       }
 
-      channel = supabase
-        .channel(`user:${currentUser.id}`, {
-          config: { private: true },
-        })
-        .on("broadcast", { event: "thread:ping" }, (payload) => {
-          const pingThreadId =
-            typeof payload.payload?.thread_id === "string"
-              ? payload.payload.thread_id
-              : null;
+      const isPageHidden = typeof document !== "undefined" && document.hidden;
+      const isDifferentThread = !pingThreadId || pingThreadId !== state.activeThreadId;
 
-          void queryClient.invalidateQueries({ queryKey: ["threads", currentUser.id] });
-          if (pingThreadId) {
-            void queryClient.invalidateQueries({
-              queryKey: ["messages", pingThreadId],
-            });
-          }
+      if (state.preferences.soundEnabled && (isPageHidden || isDifferentThread)) {
+        playSubtleNotificationTone();
+      }
 
-          const state = latestRef.current;
-          const targetThread = pingThreadId
-            ? state.threads.find((t) => t.id === pingThreadId)
-            : undefined;
-          const isMuted = isThreadMutedNow(
-            targetThread?.settings?.isMuted,
-            targetThread?.settings?.muteUntil,
-          );
-
-          if (state.preferences.doNotDisturb || isMuted) {
-            return;
-          }
-
-          const isPageHidden = typeof document !== "undefined" && document.hidden;
-          const isDifferentThread =
-            !pingThreadId || pingThreadId !== state.activeThreadId;
-
-          if (state.preferences.soundEnabled && (isPageHidden || isDifferentThread)) {
-            playSubtleNotificationTone();
-          }
-
-          if (
-            isPageHidden &&
-            state.preferences.browserNotifications &&
-            typeof Notification !== "undefined" &&
-            Notification.permission === "granted"
-          ) {
-            const title = targetThread
-              ? getThreadDisplayName(targetThread, currentUser.id)
-              : "Chat Private";
-            try {
-              const notification = new Notification(title, {
-                body: "Bạn có tin nhắn mới",
-                tag: pingThreadId ? `thread-${pingThreadId}` : "chat-private",
-              });
-              notification.onclick = () => {
-                window.focus();
-                notification.close();
-              };
-            } catch {
-              // Service worker handles background push; ignore Notification ctor errors
-            }
-          }
-        })
-        .subscribe((status) => {
-          if (status === "SUBSCRIBED") {
-            void queryClient.invalidateQueries({ queryKey: ["threads", currentUser.id] });
-            void sendHeartbeat();
-          }
-        });
+      if (
+        isPageHidden &&
+        state.preferences.browserNotifications &&
+        typeof Notification !== "undefined" &&
+        Notification.permission === "granted"
+      ) {
+        const title = targetThread
+          ? getThreadDisplayName(targetThread, currentUser.id)
+          : "Chat Private";
+        try {
+          const notification = new Notification(title, {
+            body: "Bạn có tin nhắn mới",
+            tag: pingThreadId ? `thread-${pingThreadId}` : "chat-private",
+          });
+          notification.onclick = () => {
+            window.focus();
+            notification.close();
+          };
+        } catch {
+          // Service worker handles background push; ignore Notification ctor errors
+        }
+      }
     };
 
-    void setup();
+    const handleUserChannelSubscribed = () => {
+      void queryClient.invalidateQueries({ queryKey: ["threads", currentUser.id] });
+      void sendHeartbeat();
+    };
+
+    window.addEventListener("chat-private:thread-ping", handleThreadPing);
+    window.addEventListener(
+      "chat-private:user-channel-subscribed",
+      handleUserChannelSubscribed,
+    );
+
+    void sendHeartbeat();
 
     const intervalId = window.setInterval(() => {
       if (typeof document !== "undefined" && !document.hidden) {
@@ -127,13 +120,14 @@ export function useUserPingRealtime() {
     }, 60_000);
 
     return () => {
-      active = false;
       window.clearInterval(intervalId);
-      if (channel) {
-        void supabase.removeChannel(channel);
-      }
+      window.removeEventListener("chat-private:thread-ping", handleThreadPing);
+      window.removeEventListener(
+        "chat-private:user-channel-subscribed",
+        handleUserChannelSubscribed,
+      );
     };
-  }, [supabase, currentUser.id, queryClient, sendHeartbeat]);
+  }, [currentUser.id, queryClient, sendHeartbeat]);
 }
 
 export interface TypingUser {
@@ -165,7 +159,11 @@ export function useThreadRealtime(params: {
     const timeoutsMap = typingTimeoutsRef.current;
 
     const setup = async () => {
-      await supabase.realtime.setAuth();
+      try {
+        await supabase.realtime.setAuth();
+      } catch {
+        // Realtime client will retry with existing session token if available.
+      }
       if (!active) {
         return;
       }
@@ -188,6 +186,9 @@ export function useThreadRealtime(params: {
         .on("broadcast", { event: "message:created" }, handleDbChange)
         .on("broadcast", { event: "message:updated" }, handleDbChange)
         .on("broadcast", { event: "reaction:changed" }, () => {
+          callbacksRef.current.onInvalidateMessages();
+        })
+        .on("broadcast", { event: "poll:voted" }, () => {
           callbacksRef.current.onInvalidateMessages();
         })
         .on("broadcast", { event: "pin:changed" }, () => {
@@ -267,8 +268,17 @@ export function useThreadRealtime(params: {
 
     void setup();
 
+    const { data: authSubscription } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        void supabase.realtime.setAuth(session?.access_token).catch(() => {
+          // Ignore transient auth refresh errors on Realtime socket.
+        });
+      },
+    );
+
     return () => {
       active = false;
+      authSubscription.subscription.unsubscribe();
       for (const timer of timeoutsMap.values()) {
         window.clearTimeout(timer);
       }

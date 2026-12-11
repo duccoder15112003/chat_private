@@ -351,12 +351,21 @@ export function CallsProvider({ userId, children }: CallsProviderProps) {
       config: { private: true },
     });
 
-    channel.on("broadcast", { event: "call:changed" }, (message) => {
-      if (!active) {
-        return;
-      }
-      void handleCallChangedEvent(message.payload);
-    });
+    channel
+      .on("broadcast", { event: "call:changed" }, (message) => {
+        if (!active) {
+          return;
+        }
+        void handleCallChangedEvent(message.payload);
+      })
+      .on("broadcast", { event: "thread:ping" }, (payload) => {
+        if (!active || typeof window === "undefined") {
+          return;
+        }
+        window.dispatchEvent(
+          new CustomEvent("chat-private:thread-ping", { detail: payload.payload }),
+        );
+      });
 
     const setupSubscription = async () => {
       try {
@@ -370,6 +379,9 @@ export function CallsProvider({ userId, children }: CallsProviderProps) {
       channel.subscribe((status) => {
         if (status === "SUBSCRIBED" && active) {
           void syncIncomingCalls();
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("chat-private:user-channel-subscribed"));
+          }
         }
       });
     };
@@ -378,9 +390,9 @@ export function CallsProvider({ userId, children }: CallsProviderProps) {
 
     const { data: authSubscription } = supabase.auth.onAuthStateChange(
       (_event, session) => {
-        if (session?.access_token) {
-          void supabase.realtime.setAuth(session.access_token);
-        }
+        void supabase.realtime.setAuth(session?.access_token).catch(() => {
+          // Ignore transient auth refresh errors on Realtime socket.
+        });
       },
     );
 

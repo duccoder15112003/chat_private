@@ -18,9 +18,17 @@ interface JoinInvitePageProps {
   params: Promise<{ inviteCode: string }>;
 }
 
+function safeDecodeInviteCode(raw: string): string {
+  try {
+    return decodeURIComponent(raw).trim();
+  } catch {
+    return "";
+  }
+}
+
 export default async function JoinInvitePage({ params }: JoinInvitePageProps) {
   const { inviteCode } = await params;
-  const decodedInviteCode = decodeURIComponent(inviteCode).trim();
+  const decodedInviteCode = safeDecodeInviteCode(inviteCode);
 
   const supabase = await createServerSupabaseClient();
   const {
@@ -29,10 +37,9 @@ export default async function JoinInvitePage({ params }: JoinInvitePageProps) {
   } = await supabase.auth.getUser();
 
   if (userError || !user) {
-    const safeNext = sanitizeNextPath(
-      `/join/${encodeURIComponent(decodedInviteCode)}`,
-      "/chat",
-    );
+    const safeNext = decodedInviteCode
+      ? sanitizeNextPath(`/join/${encodeURIComponent(decodedInviteCode)}`, "/chat")
+      : "/chat";
     redirect(`/login?next=${encodeURIComponent(safeNext)}`);
   }
 

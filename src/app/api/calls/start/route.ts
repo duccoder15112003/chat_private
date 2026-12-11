@@ -4,11 +4,6 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { env } from "@/lib/env";
 import { serverEnv } from "@/lib/env.server";
-import {
-  buildCallSystemMessageContent,
-  canJoinActiveCall,
-  isCallRingingExpired,
-} from "@/lib/livekit/call-state";
 import { createLiveKitRoomToken } from "@/lib/livekit/server";
 import { dispatchCallPush } from "@/lib/push/dispatch";
 import { enforceServerRateLimit, RateLimitError } from "@/lib/rate-limit";
@@ -59,6 +54,79 @@ async function buildCallSessionDto(callId: string): Promise<CallSessionDTO | nul
     endedAt: call.ended_at,
     participants: participantDtos,
   };
+}
+
+async function tryJoinExistingCallAtomic(params: {
+  callId: string;
+  userId: string;
+  callerName: string;
+  allowExpiredRetry: boolean;
+}): Promise<NextResponse | null> {
+  const supabaseAdmin = createAdminSupabaseClient();
+  const { data: joinRows, error: joinError } = await supabaseAdmin.rpc(
+    "join_call_atomic",
+    {
+      p_call_id: params.callId,
+      p_user_id: params.userId,
+    },
+  );
+
+  if (joinError) {
+    throw new Error(`join_call_atomic failed: ${joinError.message}`);
+  }
+
+  const joinResult = joinRows?.[0];
+  if (!joinResult) {
+    return null;
+  }
+
+  if (joinResult.status === "expired" || joinResult.status === "ended") {
+    if (params.allowExpiredRetry) {
+      return null;
+    }
+    return NextResponse.json(
+      { error: "Cuộc gọi đã hết thời gian chờ hoặc đã kết thúc." },
+      { status: 410, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+
+  if (joinResult.status === "full") {
+    return NextResponse.json(
+      { error: "Cuộc gọi đã đạt số lượng người tham gia tối đa." },
+      { status: 409, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+
+  if (joinResult.status === "forbidden") {
+    throw new ForbiddenError("Không thể tham gia cuộc gọi.");
+  }
+
+  if (joinResult.status === "not_found") {
+    return params.allowExpiredRetry
+      ? null
+      : NextResponse.json(
+          { error: "Không tìm thấy cuộc gọi." },
+          { status: 404, headers: { "Cache-Control": "private, no-store" } },
+        );
+  }
+
+  const token = await createLiveKitRoomToken({
+    roomName: joinResult.room_name,
+    identity: params.userId,
+    name: params.callerName,
+  });
+
+  const callDto = await buildCallSessionDto(params.callId);
+  return NextResponse.json(
+    {
+      call: callDto,
+      callId: params.callId,
+      roomName: joinResult.room_name,
+      token,
+      serverUrl: env.NEXT_PUBLIC_LIVEKIT_URL,
+    },
+    { status: 200, headers: { "Cache-Control": "private, no-store" } },
+  );
 }
 
 export async function POST(request: Request) {
@@ -128,109 +196,23 @@ export async function POST(request: Request) {
 
     const callerName = profile?.display_name ?? "Thành viên";
 
-    // Check for an existing ringing/active call in this thread
+    // Check for an existing ringing/active call in this thread and join atomically if still active
     const { data: existingCall } = await supabaseAdmin
       .from("calls")
-      .select("*")
+      .select("id")
       .eq("thread_id", threadId)
       .in("status", ["ringing", "active"])
       .maybeSingle();
 
     if (existingCall) {
-      if (
-        isCallRingingExpired(existingCall.status as CallStatus, existingCall.started_at)
-      ) {
-        const nowIso = new Date().toISOString();
-        const { data: expiredRow } = await supabaseAdmin
-          .from("calls")
-          .update({ status: "missed", ended_at: nowIso })
-          .eq("id", existingCall.id)
-          .eq("status", "ringing")
-          .select("id")
-          .maybeSingle();
-
-        if (expiredRow) {
-          await supabaseAdmin
-            .from("call_participants")
-            .update({ status: "missed" })
-            .eq("call_id", existingCall.id)
-            .eq("status", "invited");
-
-          await supabaseAdmin.from("messages").insert({
-            client_message_id: crypto.randomUUID(),
-            thread_id: threadId,
-            sender_id: existingCall.initiator_id,
-            type: "system",
-            content: buildCallSystemMessageContent(
-              existingCall.call_type as CallType,
-              "missed",
-            ),
-            metadata: { callId: existingCall.id, action: "call_missed" },
-          });
-        }
-      } else {
-        // Join existing active/ringing call instead of duplicating room
-        const { data: participants } = await supabaseAdmin
-          .from("call_participants")
-          .select("user_id, status")
-          .eq("call_id", existingCall.id);
-
-        const joinedUsers = (participants ?? []).filter((p) => p.status === "joined");
-        const alreadyJoined = joinedUsers.some((p) => p.user_id === user.id);
-        const joinCheck = canJoinActiveCall({
-          callStatus: existingCall.status as CallStatus,
-          joinedCount: joinedUsers.length,
-          maxParticipants: existingCall.max_participants,
-          alreadyJoined,
-        });
-
-        if (!joinCheck.allowed) {
-          return NextResponse.json(
-            { error: joinCheck.error },
-            {
-              status: joinCheck.status,
-              headers: { "Cache-Control": "private, no-store" },
-            },
-          );
-        }
-
-        const nowIso = new Date().toISOString();
-        await supabaseAdmin.from("call_participants").upsert(
-          {
-            call_id: existingCall.id,
-            user_id: user.id,
-            status: "joined",
-            joined_at: nowIso,
-            left_at: null,
-          },
-          { onConflict: "call_id,user_id" },
-        );
-
-        if (existingCall.status === "ringing" && user.id !== existingCall.initiator_id) {
-          await supabaseAdmin
-            .from("calls")
-            .update({ status: "active" })
-            .eq("id", existingCall.id)
-            .eq("status", "ringing");
-        }
-
-        const token = await createLiveKitRoomToken({
-          roomName: existingCall.room_name,
-          identity: user.id,
-          name: callerName,
-        });
-
-        const callDto = await buildCallSessionDto(existingCall.id);
-        return NextResponse.json(
-          {
-            call: callDto,
-            callId: existingCall.id,
-            roomName: existingCall.room_name,
-            token,
-            serverUrl: env.NEXT_PUBLIC_LIVEKIT_URL,
-          },
-          { status: 200, headers: { "Cache-Control": "private, no-store" } },
-        );
+      const existingResponse = await tryJoinExistingCallAtomic({
+        callId: existingCall.id,
+        userId: user.id,
+        callerName,
+        allowExpiredRetry: true,
+      });
+      if (existingResponse) {
+        return existingResponse;
       }
     }
 
@@ -253,28 +235,21 @@ export async function POST(request: Request) {
       if (createError?.code === "23505") {
         const { data: racingCall } = await supabaseAdmin
           .from("calls")
-          .select("*")
+          .select("id")
           .eq("thread_id", threadId)
           .in("status", ["ringing", "active"])
           .maybeSingle();
 
         if (racingCall) {
-          const token = await createLiveKitRoomToken({
-            roomName: racingCall.room_name,
-            identity: user.id,
-            name: callerName,
+          const racingResponse = await tryJoinExistingCallAtomic({
+            callId: racingCall.id,
+            userId: user.id,
+            callerName,
+            allowExpiredRetry: false,
           });
-          const callDto = await buildCallSessionDto(racingCall.id);
-          return NextResponse.json(
-            {
-              call: callDto,
-              callId: racingCall.id,
-              roomName: racingCall.room_name,
-              token,
-              serverUrl: env.NEXT_PUBLIC_LIVEKIT_URL,
-            },
-            { status: 200, headers: { "Cache-Control": "private, no-store" } },
-          );
+          if (racingResponse) {
+            return racingResponse;
+          }
         }
       }
       throw new Error(`Failed to create call: ${createError?.message ?? "unknown"}`);

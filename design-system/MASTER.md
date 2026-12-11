@@ -51,13 +51,12 @@
 
 | Role | Hex | Contrast vs Paired | CSS Variable |
 | :--- | :--- | :--- | :--- |
-| Primary | `#3B82F6` | `>= 4.5:1` with `#0B1120` or `#FFFFFF` on `#2563EB` | `--color-primary` |
-| Primary Solid Button | `#2563EB` | `5.17:1` (`#FFFFFF` on `#2563EB`) | `--color-primary-solid` |
-| On Primary | `#FFFFFF` | `5.17:1` | `--color-on-primary` |
-| Secondary | `#6366F1` | `>= 4.5:1` with `#FFFFFF` on `#4F46E5` | `--color-secondary` |
-| On Secondary | `#FFFFFF` | — | `--color-on-secondary` |
-| Accent / Online CTA | `#059669` | `>= 4.5:1` with `#042F2E` / `#FFFFFF` on `#047857` | `--color-accent` |
-| On Accent | `#FFFFFF` | — | `--color-on-accent` |
+| Primary | `#60A5FA` | `>= 7.3:1` (`#091326` on `#60A5FA`, `#60A5FA` on `#0F172A`) | `--color-primary` |
+| On Primary | `#091326` | `>= 7.5:1` (`#091326` on `#60A5FA`) | `--color-on-primary` |
+| Secondary | `#818CF8` | `>= 6.1:1` (`#0B1026` on `#818CF8`, `#818CF8` on `#0F172A`) | `--color-secondary` |
+| On Secondary | `#0B1026` | `>= 6.3:1` (`#0B1026` on `#818CF8`) | `--color-on-secondary` |
+| Accent / Online CTA | `#34D399` | `>= 8.7:1` (`#042419` on `#34D399`, `#34D399` on `#0F172A`) | `--color-accent` |
+| On Accent | `#042419` | `>= 8.7:1` (`#042419` on `#34D399`) | `--color-on-accent` |
 | Online Indicator Dot | `#34D399` | Bordered `2px solid var(--color-background)` | `--color-online` |
 | Background | `#0B1120` | `16.8:1` (`#F8FAFC` on `#0B1120`) | `--color-background` |
 | Surface Subtle / Muted | `#162033` | `13.4:1` (`#F8FAFC` on `#162033`) | `--color-muted` |
@@ -69,11 +68,14 @@
 | Popover Foreground | `#F8FAFC` | `14.5:1` | `--color-popover-foreground` |
 | Border | `#24324B` | — | `--color-border` |
 | Input Border | `#334155` | `> 3:1` UI boundary | `--color-input` |
-| Destructive | `#EF4444` | `>= 4.5:1` (`#FFFFFF` on `#DC2626`) | `--color-destructive` |
-| On Destructive | `#FFFFFF` | — | `--color-on-destructive` |
+| Destructive | `#F87171` | `>= 5.9:1` (`#2C0707` on `#F87171`, `#F87171` on `#0F172A`) | `--color-destructive` |
+| On Destructive | `#2C0707` | `>= 5.9:1` (`#2C0707` on `#F87171`) | `--color-on-destructive` |
+| Warning | `#FBBF24` | `>= 10.5:1` (`#FBBF24` on `#0F172A`) | `--color-warning` |
 | Focus Ring | `#60A5FA` | — | `--color-ring` |
 | Incoming Bubble | `#1E293B` | `12.6:1` (`#F8FAFC` on `#1E293B`) | `--color-bubble-in` |
 | Incoming Bubble Text | `#F8FAFC` | `12.6:1` | `--color-bubble-in-fg` |
+| Classic Outgoing Bubble | `#2563EB` | `5.17:1` (`#FFFFFF` on `#2563EB`) | `--color-bubble-out` |
+| Classic Outgoing Text | `#FFFFFF` | `5.17:1` | `--color-bubble-out-fg` |
 
 ---
 

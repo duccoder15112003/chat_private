@@ -5,6 +5,7 @@ import * as React from "react";
 import {
   BarChart3,
   FileIcon,
+  Film,
   ImagePlus,
   Loader2,
   Mic,
@@ -344,7 +345,7 @@ export function Composer({
             size="icon-sm"
             aria-label="Hủy trả lời"
             onClick={onCancelReply}
-            className="size-7 min-h-7 min-w-7"
+            className="size-11 min-h-11 min-w-11 sm:size-7 sm:min-h-7 sm:min-w-7"
           >
             <X className="size-3.5" aria-hidden="true" />
           </Button>
@@ -416,6 +417,20 @@ export function Composer({
                   <span>Tạo thăm dò ý kiến</span>
                 </DropdownMenuItem>
               ) : null}
+              <DropdownMenuItem
+                onSelect={() => setDrawer((d) => (d === "sticker" ? "none" : "sticker"))}
+                className="sm:hidden"
+              >
+                <Sticker aria-hidden="true" />
+                <span>Chọn nhãn dán</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onSelect={() => setDrawer((d) => (d === "gif" ? "none" : "gif"))}
+                className="sm:hidden"
+              >
+                <Film aria-hidden="true" />
+                <span>Chọn ảnh GIF</span>
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -499,7 +514,7 @@ export function Composer({
               disabled={disabled}
               aria-label="Mở bảng biểu tượng cảm xúc"
               onClick={() => setDrawer((d) => (d === "emoji" ? "none" : "emoji"))}
-              className="absolute right-2 bottom-2 inline-flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="absolute right-0.5 bottom-0.5 inline-flex size-11 min-h-11 min-w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground sm:right-2 sm:bottom-2 sm:size-8 sm:min-h-8 sm:min-w-8"
             >
               <Smile className="size-4" aria-hidden="true" />
             </button>

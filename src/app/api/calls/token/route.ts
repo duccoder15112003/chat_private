@@ -1,13 +1,7 @@
 // SPDX-License-Identifier: MIT
-import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { env } from "@/lib/env";
-import {
-  buildCallSystemMessageContent,
-  canJoinActiveCall,
-  isCallRingingExpired,
-} from "@/lib/livekit/call-state";
 import { createLiveKitRoomToken } from "@/lib/livekit/server";
 import { enforceServerRateLimit, RateLimitError } from "@/lib/rate-limit";
 import { AppError, ForbiddenError, ValidationError } from "@/lib/security/errors";
@@ -45,153 +39,71 @@ export async function POST(request: Request) {
     const { callId } = parsed.data;
     const supabaseAdmin = createAdminSupabaseClient();
 
-    const { data: call } = await supabaseAdmin
-      .from("calls")
-      .select("*")
-      .eq("id", callId)
-      .maybeSingle();
+    const { data: joinRows, error: joinError } = await supabaseAdmin.rpc(
+      "join_call_atomic",
+      {
+        p_call_id: callId,
+        p_user_id: user.id,
+      },
+    );
 
-    if (!call) {
+    if (joinError) {
+      throw new Error(`join_call_atomic failed: ${joinError.message}`);
+    }
+
+    const joinResult = joinRows?.[0];
+    if (!joinResult || joinResult.status === "not_found") {
       return NextResponse.json(
         { error: "Không tìm thấy cuộc gọi." },
         { status: 404, headers: { "Cache-Control": "private, no-store" } },
       );
     }
 
-    const [{ data: membership }, { data: thread }, { data: blocks }, { data: profile }] =
-      await Promise.all([
-        supabaseAdmin
-          .from("thread_members")
-          .select("user_id")
-          .eq("thread_id", call.thread_id)
-          .eq("user_id", user.id)
-          .is("left_at", null)
-          .maybeSingle(),
-        supabaseAdmin
-          .from("threads")
-          .select("id, type")
-          .eq("id", call.thread_id)
-          .maybeSingle(),
-        supabaseAdmin
-          .from("blocks")
-          .select("blocker_id, blocked_id")
-          .or(`blocker_id.eq.${user.id},blocked_id.eq.${user.id}`),
-        supabaseAdmin
-          .from("profiles")
-          .select("display_name")
-          .eq("id", user.id)
-          .maybeSingle(),
-      ]);
-
-    if (!membership || !thread) {
-      throw new ForbiddenError("Bạn không phải thành viên của cuộc trò chuyện này.");
+    if (joinResult.status === "forbidden") {
+      throw new ForbiddenError("Bạn không có quyền tham gia cuộc gọi này.");
     }
 
-    const blockedSet = new Set<string>();
-    for (const block of blocks ?? []) {
-      blockedSet.add(block.blocker_id === user.id ? block.blocked_id : block.blocker_id);
-    }
-
-    if (blockedSet.has(call.initiator_id)) {
-      throw new ForbiddenError("Không thể tham gia cuộc gọi do cài đặt chặn.");
-    }
-
-    if (thread.type === "direct") {
-      const { data: otherMembers } = await supabaseAdmin
-        .from("thread_members")
-        .select("user_id")
-        .eq("thread_id", call.thread_id)
-        .neq("user_id", user.id);
-
-      if ((otherMembers ?? []).some((m) => blockedSet.has(m.user_id))) {
-        throw new ForbiddenError("Không thể tham gia cuộc gọi do cài đặt chặn.");
-      }
-    }
-
-    if (isCallRingingExpired(call.status as CallStatus, call.started_at)) {
-      const nowIso = new Date().toISOString();
-      const { data: expiredRow } = await supabaseAdmin
-        .from("calls")
-        .update({ status: "missed", ended_at: nowIso })
-        .eq("id", call.id)
-        .eq("status", "ringing")
-        .select("id")
-        .maybeSingle();
-
-      if (expiredRow) {
-        await supabaseAdmin
-          .from("call_participants")
-          .update({ status: "missed" })
-          .eq("call_id", call.id)
-          .eq("status", "invited");
-
-        await supabaseAdmin.from("messages").insert({
-          client_message_id: crypto.randomUUID(),
-          thread_id: call.thread_id,
-          sender_id: call.initiator_id,
-          type: "system",
-          content: buildCallSystemMessageContent(call.call_type as CallType, "missed"),
-          metadata: { callId: call.id, action: "call_missed" },
-        });
-      }
-
+    if (joinResult.status === "expired") {
       return NextResponse.json(
         { error: "Cuộc gọi đã hết thời gian chờ." },
         { status: 410, headers: { "Cache-Control": "private, no-store" } },
       );
     }
 
-    const { data: participants } = await supabaseAdmin
-      .from("call_participants")
-      .select("*")
-      .eq("call_id", call.id);
-
-    const joinedRows = (participants ?? []).filter((p) => p.status === "joined");
-    const alreadyJoined = joinedRows.some((p) => p.user_id === user.id);
-    const joinCheck = canJoinActiveCall({
-      callStatus: call.status as CallStatus,
-      joinedCount: joinedRows.length,
-      maxParticipants: call.max_participants,
-      alreadyJoined,
-    });
-
-    if (!joinCheck.allowed) {
+    if (joinResult.status === "ended") {
       return NextResponse.json(
-        { error: joinCheck.error },
-        {
-          status: joinCheck.status,
-          headers: { "Cache-Control": "private, no-store" },
-        },
+        { error: "Cuộc gọi đã kết thúc." },
+        { status: 410, headers: { "Cache-Control": "private, no-store" } },
       );
     }
 
-    const nowIso = new Date().toISOString();
-    await supabaseAdmin.from("call_participants").upsert(
-      {
-        call_id: call.id,
-        user_id: user.id,
-        status: "joined",
-        joined_at: nowIso,
-        left_at: null,
-      },
-      { onConflict: "call_id,user_id" },
-    );
-
-    if (call.status === "ringing" && user.id !== call.initiator_id) {
-      await supabaseAdmin
-        .from("calls")
-        .update({ status: "active" })
-        .eq("id", call.id)
-        .eq("status", "ringing");
+    if (joinResult.status === "full") {
+      return NextResponse.json(
+        { error: "Cuộc gọi đã đạt số lượng người tham gia tối đa." },
+        { status: 409, headers: { "Cache-Control": "private, no-store" } },
+      );
     }
 
-    const [{ data: updatedCall }, { data: updatedParticipants }] = await Promise.all([
-      supabaseAdmin.from("calls").select("*").eq("id", call.id).single(),
-      supabaseAdmin.from("call_participants").select("*").eq("call_id", call.id),
-    ]);
+    const [{ data: profile }, { data: updatedCall }, { data: updatedParticipants }] =
+      await Promise.all([
+        supabaseAdmin
+          .from("profiles")
+          .select("display_name")
+          .eq("id", user.id)
+          .maybeSingle(),
+        supabaseAdmin.from("calls").select("*").eq("id", callId).single(),
+        supabaseAdmin.from("call_participants").select("*").eq("call_id", callId),
+      ]);
+
+    if (!updatedCall) {
+      return NextResponse.json(
+        { error: "Không tìm thấy cuộc gọi." },
+        { status: 404, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
 
     const token = await createLiveKitRoomToken({
-      roomName: call.room_name,
+      roomName: joinResult.room_name,
       identity: user.id,
       name: profile?.display_name ?? "Thành viên",
     });
@@ -206,17 +118,16 @@ export async function POST(request: Request) {
       }),
     );
 
-    const finalCall = updatedCall ?? call;
     const callDto: CallSessionDTO = {
-      id: finalCall.id,
-      threadId: finalCall.thread_id,
-      initiatorId: finalCall.initiator_id,
-      callType: finalCall.call_type as CallType,
-      roomName: finalCall.room_name,
-      status: finalCall.status as CallStatus,
-      maxParticipants: finalCall.max_participants,
-      startedAt: finalCall.started_at,
-      endedAt: finalCall.ended_at,
+      id: updatedCall.id,
+      threadId: updatedCall.thread_id,
+      initiatorId: updatedCall.initiator_id,
+      callType: updatedCall.call_type as CallType,
+      roomName: updatedCall.room_name,
+      status: updatedCall.status as CallStatus,
+      maxParticipants: updatedCall.max_participants,
+      startedAt: updatedCall.started_at,
+      endedAt: updatedCall.ended_at,
       participants: participantDtos,
     };
 

@@ -4,6 +4,7 @@
 import * as React from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDown, Loader2, MessageSquareHeart } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { TypingUser } from "@/features/chat/hooks/use-chat-realtime";
 import {
@@ -77,7 +78,9 @@ export function MessageList({
   const scrollParentRef = React.useRef<HTMLDivElement>(null);
   const [isAtBottom, setIsAtBottom] = React.useState(true);
   const [hasNewUnreadWhileScrolled, setHasNewUnreadWhileScrolled] = React.useState(false);
-  const prevCountRef = React.useRef(messages.length);
+  const prevTailIdRef = React.useRef<string | null>(
+    messages[messages.length - 1]?.id ?? null,
+  );
 
   const memberMap = React.useMemo(() => {
     const map = new Map<string, ThreadMemberDTO>();
@@ -106,15 +109,17 @@ export function MessageList({
   );
 
   React.useEffect(() => {
-    if (messages.length > prevCountRef.current) {
-      const lastMsg = messages[messages.length - 1];
+    const lastMsg = messages[messages.length - 1];
+    const tailId = lastMsg?.id ?? null;
+
+    if (tailId && tailId !== prevTailIdRef.current) {
       if (isAtBottom || lastMsg?.senderId === currentUserId) {
         window.requestAnimationFrame(() => scrollToBottom("auto"));
       } else {
         setHasNewUnreadWhileScrolled(true);
       }
     }
-    prevCountRef.current = messages.length;
+    prevTailIdRef.current = tailId;
   }, [messages, isAtBottom, currentUserId, scrollToBottom]);
 
   const scrollToMessageId = React.useCallback(
@@ -123,6 +128,8 @@ export function MessageList({
       if (idx >= 0) {
         rowVirtualizer.scrollToIndex(idx, { align: "center", behavior: "smooth" });
         onHighlightMessage(targetId);
+      } else {
+        toast.info("Tin nhắn gốc ở xa hơn, hãy cuộn lên để tải thêm lịch sử.");
       }
     },
     [messages, rowVirtualizer, onHighlightMessage],

@@ -6,5 +6,6 @@ test-results/
 .agents/
 design-system/
 supabase/.temp/
+supabase/config.jsonc
 *.tsbuildinfo
 next-env.d.ts

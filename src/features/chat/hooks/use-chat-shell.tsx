@@ -45,6 +45,26 @@ interface ChatShellProviderProps {
   children: React.ReactNode;
 }
 
+function subscribeDesktopMedia(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") {
+    return () => {};
+  }
+  const media = window.matchMedia("(min-width: 1200px)");
+  media.addEventListener("change", onStoreChange);
+  return () => media.removeEventListener("change", onStoreChange);
+}
+
+function getDesktopMediaSnapshot(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  return window.matchMedia("(min-width: 1200px)").matches;
+}
+
+function getServerDesktopMediaSnapshot(): boolean {
+  return false;
+}
+
 export function ChatShellProvider({
   initialUser,
   initialPreferences,
@@ -59,7 +79,23 @@ export function ChatShellProvider({
   const [preferences, setPreferences] =
     React.useState<NotificationPreferences>(initialPreferences);
   const [activeThreadId, setActiveThreadId] = React.useState<string | null>(null);
-  const [rightSidebarOpen, setRightSidebarOpen] = React.useState(true);
+  const isDesktop1200 = React.useSyncExternalStore(
+    subscribeDesktopMedia,
+    getDesktopMediaSnapshot,
+    getServerDesktopMediaSnapshot,
+  );
+  const [rightSidebarOverride, setRightSidebarOverride] = React.useState<boolean | null>(
+    null,
+  );
+  const rightSidebarOpen = rightSidebarOverride ?? isDesktop1200;
+  const setRightSidebarOpen = React.useCallback<
+    React.Dispatch<React.SetStateAction<boolean>>
+  >((updater) => {
+    setRightSidebarOverride((prev) => {
+      const current = prev ?? getDesktopMediaSnapshot();
+      return typeof updater === "function" ? updater(current) : updater;
+    });
+  }, []);
   const [leftViewMode, setLeftViewMode] = React.useState<LeftSidebarViewMode>("inbox");
   const [settingsOpen, setSettingsOpen] = React.useState(false);
   const [helpOpen, setHelpOpen] = React.useState(false);
@@ -132,6 +168,7 @@ export function ChatShellProvider({
       refetchThreads,
       activeThreadId,
       rightSidebarOpen,
+      setRightSidebarOpen,
       leftViewMode,
       settingsOpen,
       helpOpen,

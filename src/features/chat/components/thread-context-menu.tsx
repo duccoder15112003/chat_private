@@ -172,7 +172,7 @@ export function ThreadContextMenu({
           size="icon-sm"
           aria-label={`Tùy chọn cho ${getThreadDisplayName(thread, currentUserId)}`}
           onClick={(e) => e.stopPropagation()}
-          className="size-8 min-h-8 min-w-8 rounded-full border border-border bg-card/95 shadow-xs opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+          className="size-11 min-h-11 min-w-11 rounded-full border border-border bg-card/95 shadow-xs opacity-100 transition-opacity sm:size-8 sm:min-h-8 sm:min-w-8 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
         >
           <MoreHorizontal className="size-4" aria-hidden="true" />
         </Button>

@@ -9,7 +9,11 @@ import {
   getDeliveryTypeForKind,
   verifyCloudinaryAsset,
 } from "@/lib/cloudinary/server";
-import { getMaxBytesForKind, validateUploadMetadata } from "@/lib/cloudinary/validation";
+import {
+  getMaxBytesForKind,
+  validateCloudinaryResourceFormat,
+  validateUploadMetadata,
+} from "@/lib/cloudinary/validation";
 import { enforceServerRateLimit, RateLimitError } from "@/lib/rate-limit";
 import { AppError, ForbiddenError, ValidationError } from "@/lib/security/errors";
 import { signAttachmentToken } from "@/lib/security/hmac";
@@ -92,6 +96,16 @@ export async function POST(request: Request) {
       resourceType: preValidation.resourceType,
       deliveryType,
     });
+
+    const formatValidation = validateCloudinaryResourceFormat(kind, resource.format);
+    if (!formatValidation.valid) {
+      await destroyCloudinaryAsset({
+        publicId: resource.publicId,
+        resourceType: resource.resourceType,
+        deliveryType: resource.deliveryType,
+      }).catch(() => undefined);
+      throw new ValidationError(formatValidation.error);
+    }
 
     const maxBytes = getMaxBytesForKind(kind);
     if (resource.bytes <= 0 || resource.bytes > maxBytes) {

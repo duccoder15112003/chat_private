@@ -6,6 +6,7 @@ import {
   buildSignedThumbnailUrl,
 } from "@/lib/cloudinary/server";
 import { dispatchMessagePush } from "@/lib/push/dispatch";
+import { RateLimitError } from "@/lib/rate-limit";
 import { AppError, ForbiddenError, ValidationError } from "@/lib/security/errors";
 import { type AttachmentTokenPayload, verifyAttachmentToken } from "@/lib/security/hmac";
 import { findStickerById } from "@/lib/stickers/catalog";
@@ -48,13 +49,17 @@ const sendMessageSchema = z.object({
     .optional(),
 });
 
-function isHttpsUrl(value: unknown): value is string {
+function isAllowedKlipyHttpsUrl(value: unknown): value is string {
   if (typeof value !== "string") {
     return false;
   }
   try {
     const parsed = new URL(value);
-    return parsed.protocol === "https:";
+    if (parsed.protocol !== "https:") {
+      return false;
+    }
+    const hostname = parsed.hostname.toLowerCase();
+    return hostname === "klipy.com" || hostname.endsWith(".klipy.com");
   } catch {
     return false;
   }
@@ -69,14 +74,21 @@ function sanitizeMessageMetadata(
   if (type === "gif") {
     const gifUrl = input.gifUrl;
     const previewUrl = input.previewUrl;
-    if (!isHttpsUrl(gifUrl)) {
+    if (!isAllowedKlipyHttpsUrl(gifUrl)) {
       throw new ValidationError("Liên kết GIF không hợp lệ.");
+    }
+    if (
+      previewUrl !== undefined &&
+      previewUrl !== null &&
+      !isAllowedKlipyHttpsUrl(previewUrl)
+    ) {
+      throw new ValidationError("Liên kết xem trước GIF không hợp lệ.");
     }
     return {
       id: typeof input.id === "string" ? input.id.slice(0, 120) : undefined,
       title: typeof input.title === "string" ? input.title.slice(0, 200) : "",
       gifUrl,
-      previewUrl: isHttpsUrl(previewUrl) ? previewUrl : gifUrl,
+      previewUrl: isAllowedKlipyHttpsUrl(previewUrl) ? previewUrl : gifUrl,
       width:
         typeof input.width === "number" && input.width > 0
           ? Math.round(input.width)
@@ -234,10 +246,70 @@ export async function POST(request: Request) {
           .maybeSingle();
 
         if (existingMessage) {
+          if (existingMessage.thread_id !== threadId) {
+            throw new ForbiddenError(
+              "Mã tin nhắn đã được sử dụng trong cuộc trò chuyện khác.",
+            );
+          }
+
           const { data: existingAttachments } = await supabase
             .from("attachments")
             .select("*")
             .eq("message_id", existingMessage.id);
+
+          let existingPollDto: PollDTO | null = null;
+          if (existingMessage.type === "poll") {
+            const { data: existingPoll } = await supabase
+              .from("polls")
+              .select("*")
+              .eq("message_id", existingMessage.id)
+              .maybeSingle();
+
+            if (existingPoll) {
+              const [{ data: existingOptions }, { data: existingVotes }] =
+                await Promise.all([
+                  supabase
+                    .from("poll_options")
+                    .select("*")
+                    .eq("poll_id", existingPoll.id)
+                    .order("position", { ascending: true }),
+                  supabase
+                    .from("poll_votes")
+                    .select("option_id, user_id")
+                    .eq("poll_id", existingPoll.id),
+                ]);
+
+              const votesByOption = new Map<string, Set<string>>();
+              for (const vote of existingVotes ?? []) {
+                let voters = votesByOption.get(vote.option_id);
+                if (!voters) {
+                  voters = new Set<string>();
+                  votesByOption.set(vote.option_id, voters);
+                }
+                voters.add(vote.user_id);
+              }
+
+              existingPollDto = {
+                id: existingPoll.id,
+                messageId: existingPoll.message_id,
+                question: existingPoll.question,
+                allowsMultiple: existingPoll.allows_multiple,
+                totalVotes: (existingVotes ?? []).length,
+                options: (existingOptions ?? []).map((opt) => {
+                  const voters = votesByOption.get(opt.id);
+                  return {
+                    id: opt.id,
+                    pollId: opt.poll_id,
+                    text: opt.text,
+                    position: opt.position,
+                    voteCount: voters ? voters.size : 0,
+                    votedByMe: voters ? voters.has(user.id) : false,
+                  };
+                }),
+                createdAt: existingPoll.created_at,
+              };
+            }
+          }
 
           const messageDto: MessageItem = {
             id: existingMessage.id,
@@ -254,7 +326,7 @@ export async function POST(request: Request) {
             deliveryStatus: "sent",
             attachments: (existingAttachments ?? []).map(buildSignedAttachmentDto),
             reactions: [],
-            poll: null,
+            poll: existingPollDto,
           };
 
           return NextResponse.json(
@@ -265,6 +337,9 @@ export async function POST(request: Request) {
       }
 
       if (insertError.code === "42501") {
+        if (insertError.message.toLowerCase().includes("rate limit")) {
+          throw new RateLimitError();
+        }
         throw new ForbiddenError(
           "Không thể gửi tin nhắn vào cuộc trò chuyện này hoặc bạn đang thao tác quá nhanh.",
         );
@@ -397,6 +472,9 @@ export async function POST(request: Request) {
       { status: 201, headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json({ error: error.message }, { status: 429 });
+    }
     if (error instanceof AppError) {
       return NextResponse.json({ error: error.message }, { status: error.status });
     }

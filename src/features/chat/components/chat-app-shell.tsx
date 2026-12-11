@@ -35,7 +35,7 @@ function ChatShellInner({ children }: { children: React.ReactNode }) {
       <div
         className={`${
           isListRootMobile ? "flex w-full" : "hidden"
-        } h-full shrink-0 md:flex md:w-[280px] xl:w-[var(--sidebar-width)]`}
+        } h-full shrink-0 md:flex md:w-[280px] min-[1200px]:w-[var(--sidebar-width)]`}
       >
         <LeftSidebar />
       </div>

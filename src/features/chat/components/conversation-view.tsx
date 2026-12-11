@@ -90,9 +90,10 @@ export function ConversationView({
   const [isBlockedByMe, setIsBlockedByMe] = React.useState(initialIsBlockedByMe);
   const [isBlockedByOther] = React.useState(initialIsBlockedByOther);
   const [replyTo, setReplyTo] = React.useState<MessageItem | null>(null);
-  const [highlightedMsgId, setHighlightedMsgId] = React.useState<string | null>(
-    focusMessageId ?? null,
-  );
+  const [manualHighlightedMsgId, setManualHighlightedMsgId] = React.useState<
+    string | null
+  >(null);
+  const highlightedMsgId = manualHighlightedMsgId ?? focusMessageId ?? null;
 
   const [lightboxAttachment, setLightboxAttachment] =
     React.useState<AttachmentDTO | null>(null);
@@ -211,7 +212,9 @@ export function ConversationView({
       threadId: thread.id,
       userId: currentUser.id,
       lastMessageId: lastServerMsg.id,
-    }).then(() => refetchThreads());
+    })
+      .then(() => refetchThreads())
+      .catch(() => undefined);
   }, [
     messages,
     isPendingRequest,
@@ -472,9 +475,9 @@ export function ConversationView({
   };
 
   const handleHighlight = (messageId: string) => {
-    setHighlightedMsgId(messageId);
+    setManualHighlightedMsgId(messageId);
     window.setTimeout(() => {
-      setHighlightedMsgId((curr) => (curr === messageId ? null : curr));
+      setManualHighlightedMsgId((curr) => (curr === messageId ? null : curr));
     }, 2000);
   };
 
@@ -585,9 +588,9 @@ export function ConversationView({
           <div
             aria-hidden="true"
             onClick={() => setRightSidebarOpen(false)}
-            className="fixed inset-0 z-30 bg-foreground/30 backdrop-blur-[1px] xl:hidden"
+            className="fixed inset-0 z-30 bg-foreground/30 backdrop-blur-[1px] min-[1200px]:hidden"
           />
-          <div className="fixed inset-y-0 right-0 z-40 w-full max-w-full bg-card md:w-[320px] xl:static xl:z-auto xl:w-[var(--info-sidebar-width)] xl:shrink-0">
+          <div className="fixed inset-y-0 right-0 z-40 w-full max-w-full bg-card md:w-[320px] min-[1200px]:static min-[1200px]:z-auto min-[1200px]:w-[var(--info-sidebar-width)] min-[1200px]:shrink-0">
             <RightSidebar
               thread={thread}
               currentUserId={currentUser.id}

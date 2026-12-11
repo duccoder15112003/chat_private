@@ -179,7 +179,7 @@ export function NewChatView({ initialContacts }: NewChatViewProps) {
                   disabled={isUploadingAvatar}
                   aria-label="Tải ảnh nhóm"
                   onClick={() => avatarInputRef.current?.click()}
-                  className="absolute -right-1 -bottom-1 size-7 min-h-7 min-w-7 rounded-full border border-border"
+                  className="absolute -right-1 -bottom-1 size-11 min-h-11 min-w-11 rounded-full border border-border sm:size-8 sm:min-h-8 sm:min-w-8"
                 >
                   {isUploadingAvatar ? (
                     <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />

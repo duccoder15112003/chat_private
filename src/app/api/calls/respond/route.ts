@@ -44,28 +44,80 @@ export async function POST(request: Request) {
       );
     }
 
-    const [{ data: membership }, { data: thread }, { data: participants }] =
-      await Promise.all([
-        supabaseAdmin
-          .from("thread_members")
-          .select("user_id")
-          .eq("thread_id", call.thread_id)
-          .eq("user_id", user.id)
-          .is("left_at", null)
-          .maybeSingle(),
-        supabaseAdmin
-          .from("threads")
-          .select("id, type")
-          .eq("id", call.thread_id)
-          .maybeSingle(),
-        supabaseAdmin
-          .from("call_participants")
-          .select("user_id, status")
-          .eq("call_id", call.id),
-      ]);
+    const { data: membership } = await supabaseAdmin
+      .from("thread_members")
+      .select("user_id")
+      .eq("thread_id", call.thread_id)
+      .eq("user_id", user.id)
+      .is("left_at", null)
+      .maybeSingle();
 
-    if (!membership || !thread) {
+    if (!membership) {
       throw new ForbiddenError("Bạn không phải thành viên của cuộc trò chuyện này.");
+    }
+
+    if (action === "decline") {
+      if (user.id === call.initiator_id) {
+        return NextResponse.json(
+          { ok: true, ignored: true, status: call.status },
+          { status: 200, headers: { "Cache-Control": "private, no-store" } },
+        );
+      }
+
+      const { data: declineRows, error: declineError } = await supabaseAdmin.rpc(
+        "decline_call_atomic",
+        {
+          p_call_id: callId,
+          p_user_id: user.id,
+        },
+      );
+
+      if (declineError) {
+        throw new Error(`decline_call_atomic failed: ${declineError.message}`);
+      }
+
+      const declineResult = declineRows?.[0];
+      if (!declineResult || declineResult.outcome === "not_found") {
+        return NextResponse.json(
+          { error: "Không tìm thấy cuộc gọi." },
+          { status: 404, headers: { "Cache-Control": "private, no-store" } },
+        );
+      }
+
+      if (declineResult.outcome === "already_ended") {
+        return NextResponse.json(
+          { ok: true, ignored: true, status: call.status },
+          { status: 200, headers: { "Cache-Control": "private, no-store" } },
+        );
+      }
+
+      return NextResponse.json(
+        {
+          ok: true,
+          ignored: false,
+          status: declineResult.outcome === "call_declined" ? "declined" : call.status,
+        },
+        { status: 200, headers: { "Cache-Control": "private, no-store" } },
+      );
+    }
+
+    const [{ data: thread }, { data: participants }] = await Promise.all([
+      supabaseAdmin
+        .from("threads")
+        .select("id, type")
+        .eq("id", call.thread_id)
+        .maybeSingle(),
+      supabaseAdmin
+        .from("call_participants")
+        .select("user_id, status")
+        .eq("call_id", call.id),
+    ]);
+
+    if (!thread) {
+      return NextResponse.json(
+        { error: "Không tìm thấy cuộc trò chuyện." },
+        { status: 404, headers: { "Cache-Control": "private, no-store" } },
+      );
     }
 
     const transition = resolveCallRespondTransition({

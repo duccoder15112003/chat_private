@@ -83,16 +83,95 @@ export function normalizeMimeType(mimeType: string): string {
 
 export function extractFileExtension(fileName: string): string | null {
   const trimmed = fileName.trim();
-  const lastDot = trimmed.lastIndexOf(".");
-  if (lastDot <= 0 || lastDot === trimmed.length - 1) {
+  const stripped = trimmed.replace(/\.+$/, "");
+  if (!stripped) {
     return null;
   }
-  return trimmed.slice(lastDot + 1).toLowerCase();
+  const lastDot = stripped.lastIndexOf(".");
+  if (lastDot < 0 || lastDot === stripped.length - 1) {
+    return null;
+  }
+  return stripped.slice(lastDot + 1).toLowerCase();
 }
 
 export function isBlockedFileExtension(fileName: string): boolean {
-  const ext = extractFileExtension(fileName);
+  const trimmed = fileName.trim();
+  if (!trimmed || /^\.+$/.test(trimmed)) {
+    return true;
+  }
+  const ext = extractFileExtension(trimmed);
   return ext !== null && BLOCKED_FILE_EXTENSIONS.has(ext);
+}
+
+const IMAGE_RESOURCE_FORMATS = new Set<string>([
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "gif",
+  "avif",
+]);
+
+const VIDEO_RESOURCE_FORMATS = new Set<string>(["mp4", "webm", "mov", "qt"]);
+
+const AUDIO_RESOURCE_FORMATS = new Set<string>([
+  "webm",
+  "ogg",
+  "oga",
+  "mp3",
+  "mp4",
+  "m4a",
+  "wav",
+  "aac",
+  "opus",
+]);
+
+export function validateCloudinaryResourceFormat(
+  kind: UploadKind,
+  format: string | null | undefined,
+): { valid: true } | { valid: false; error: string } {
+  const normalized = (format ?? "").trim().toLowerCase().replace(/^\.+/, "");
+
+  switch (kind) {
+    case "image":
+    case "avatar":
+      if (!IMAGE_RESOURCE_FORMATS.has(normalized)) {
+        return {
+          valid: false,
+          error: "Định dạng hình ảnh thực tế không được hỗ trợ.",
+        };
+      }
+      return { valid: true };
+    case "video":
+      if (!VIDEO_RESOURCE_FORMATS.has(normalized)) {
+        return {
+          valid: false,
+          error: "Định dạng video thực tế không được hỗ trợ.",
+        };
+      }
+      return { valid: true };
+    case "audio":
+      if (!AUDIO_RESOURCE_FORMATS.has(normalized)) {
+        return {
+          valid: false,
+          error: "Định dạng âm thanh thực tế không được hỗ trợ.",
+        };
+      }
+      return { valid: true };
+    case "file":
+      if (normalized && BLOCKED_FILE_EXTENSIONS.has(normalized)) {
+        return {
+          valid: false,
+          error: "Định dạng tệp thực tế bị chặn vì lý do bảo mật.",
+        };
+      }
+      return { valid: true };
+    default:
+      return {
+        valid: false,
+        error: "Loại tệp không hợp lệ.",
+      };
+  }
 }
 
 export function getMaxBytesForKind(kind: UploadKind): number {
@@ -159,7 +238,7 @@ export function validateUploadMetadata(
     return { valid: false, error: "Tên tệp không hợp lệ." };
   }
 
-  if (isBlockedFileExtension(trimmedName)) {
+  if (/^\.+$/.test(trimmedName) || isBlockedFileExtension(trimmedName)) {
     return {
       valid: false,
       error: "Định dạng tệp này bị chặn vì lý do bảo mật.",

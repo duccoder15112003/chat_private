@@ -956,11 +956,30 @@ export type Database = {
         Args: { p_avatar_url?: string; p_member_ids: string[]; p_title: string };
         Returns: string;
       };
+      decline_call_atomic: {
+        Args: { p_call_id: string; p_user_id: string };
+        Returns: {
+          call_type: string;
+          initiator_id: string;
+          outcome: string;
+          thread_id: string;
+        }[];
+      };
       decline_message_request: { Args: { p_thread_id: string }; Returns: undefined };
       find_user_id_by_exact_email: { Args: { p_email: string }; Returns: string };
       generate_or_revoke_invite_code: {
         Args: { p_action: string; p_thread_id: string };
         Returns: string;
+      };
+      join_call_atomic: {
+        Args: { p_call_id: string; p_user_id: string };
+        Returns: {
+          active_count: number;
+          call_status: string;
+          max_participants: number;
+          room_name: string;
+          status: string;
+        }[];
       };
       join_thread_by_invite: { Args: { p_invite_code: string }; Returns: string };
       search_messages_in_thread: {

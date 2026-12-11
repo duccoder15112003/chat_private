@@ -199,7 +199,7 @@ export async function markThreadAsRead(params: {
 }): Promise<void> {
   const nowIso = new Date().toISOString();
 
-  await Promise.all([
+  const [readRes, settingsRes] = await Promise.all([
     params.supabase.from("thread_read_states").upsert(
       {
         thread_id: params.threadId,
@@ -220,6 +220,10 @@ export async function markThreadAsRead(params: {
       { onConflict: "thread_id,user_id" },
     ),
   ]);
+
+  if (readRes.error || settingsRes.error) {
+    throw new Error("Không thể cập nhật trạng thái đã đọc.");
+  }
 }
 
 export async function updateThreadMemberSettings(params: {
